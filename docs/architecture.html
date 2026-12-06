@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-Office UISI Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clear engineering handout describing the finished system.
+   IDEA: a system map pinned next to the backlog board.
+   PICTURE: target architecture flowchart, then the letter lifecycle.
+   COLOUR and TYPE: UISI red on white / near-black, Instrument Sans like the app.
+   LAYOUT: title, two figures, stack choices, framework comparison, FR map. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#141416);--ink:light-dark(#18181b,#ececee);--muted:light-dark(#52525c,#a1a1aa);
+  --line:light-dark(#d4d4d8,#3a3a40);--card:light-dark(#ffffff,#1c1c1f);--soft:light-dark(#f4f4f5,#232327);
+  --red:light-dark(#cb3737,#f06a6a);--redsoft:light-dark(#fef2f2,#2a1717)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Instrument Sans',system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance;max-width:920px}
+h2{font-size:22px;line-height:1.2;margin:0 0 6px}
+.lead{color:var(--muted);max-width:780px;margin:0}
+figure{margin:24px 0 0}
+.scroll{overflow-x:auto}
+.fig svg{display:block;width:100%;min-width:780px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--muted);margin-top:10px;max-width:820px}
+.box{fill:var(--card);stroke:var(--ink);stroke-width:1.5}
+.box.k{stroke:var(--red);stroke-width:2}
+.grp{fill:var(--soft);stroke:var(--line);stroke-width:1}
+.gw{fill:var(--redsoft);stroke:var(--red);stroke-width:1.5}
+.t{fill:currentColor;font-size:13px;font-weight:600}
+.s{fill:var(--muted);font-size:11.5px}
+.tag{fill:var(--red);font-size:11.5px;font-weight:600}
+.lbl{fill:var(--muted);font-size:11px}
+.cap{fill:var(--muted);font-size:12px;font-weight:600}
+.ln{stroke:currentColor;stroke-width:1.4;fill:none}
+.ln.d{stroke-dasharray:4 4}
+.ar{fill:currentColor}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}
+th{text-align:left;font-size:13px;font-weight:600;color:var(--muted);border-bottom:1.5px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}
+td:first-child{font-weight:600}
+td.win{color:var(--red);font-weight:600}
+.note{background:var(--soft);border-left:3px solid var(--red);padding:12px 16px;margin-top:18px;font-size:15px;max-width:900px}
+hr{border:0;border-top:1px solid var(--line);margin:0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-weight:400}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band">
+  <h1>E-Office UISI: a Vue + TipTap web app on Node.js services, with MySQL at the core</h1>
+  <p class="lead">One gateway serves the web app and routes <code>/api/*</code> to five small Node.js services, each in its own container. Heavy work (signing PDFs, sending reminders) runs from a Redis job queue, so a busy approval day never slows down the editor. Every FR from the backlog has one clear home.</p>
+</section>
+
+<section class="band" style="padding-top:0">
+  <h2>Target architecture</h2>
+  <figure class="fig">
+    <div class="scroll">
+    <svg viewBox="0 0 1120 560" role="img" aria-label="Users reach a Traefik gateway over HTTPS. The gateway serves the Vue web app and routes API calls to auth, document, archive, signing and notification services written in Node.js. Services use MySQL, a Redis job queue, MinIO file storage and a certificate volume, and call Google sign-in and SMTP email.">
+      <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="ar"/></marker></defs>
+
+      <!-- users -->
+      <text x="10" y="40" class="cap">Users</text>
+      <rect x="10" y="56" width="130" height="50" rx="3" class="box"/><text x="75" y="80" text-anchor="middle" class="t">Staf</text><text x="75" y="96" text-anchor="middle" class="s">writes, submits</text>
+      <rect x="10" y="122" width="130" height="50" rx="3" class="box"/><text x="75" y="146" text-anchor="middle" class="t">Kepala Divisi</text><text x="75" y="162" text-anchor="middle" class="s">reviews, signs</text>
+      <rect x="10" y="188" width="130" height="50" rx="3" class="box"/><text x="75" y="212" text-anchor="middle" class="t">Admin</text><text x="75" y="228" text-anchor="middle" class="s">users, archive codes</text>
+      <rect x="10" y="420" width="130" height="50" rx="3" class="box"/><text x="75" y="444" text-anchor="middle" class="t">Penerima surat</text><text x="75" y="460" text-anchor="middle" class="s">public, no login</text>
+      <path d="M140 81H180" class="ln" marker-end="url(#a)"/>
+      <path d="M140 147H180" class="ln" marker-end="url(#a)"/>
+      <path d="M140 213H180" class="ln" marker-end="url(#a)"/>
+      <text x="176" y="256" text-anchor="end" class="lbl">HTTPS</text>
+      <path d="M140 445H180" class="ln d" marker-end="url(#a)"/>
+      <text x="176" y="434" text-anchor="end" class="lbl">scan QR</text>
+
+      <!-- gateway -->
+      <rect x="180" y="50" width="120" height="480" rx="4" class="gw"/>
+      <text x="240" y="282" text-anchor="middle" class="t">Gateway</text>
+      <text x="240" y="300" text-anchor="middle" class="s">Traefik</text>
+      <text x="240" y="316" text-anchor="middle" class="s">TLS · routing</text>
+
+      <!-- frontend -->
+      <text x="340" y="40" class="cap">Frontend</text>
+      <rect x="340" y="56" width="250" height="104" rx="3" class="box k"/>
+      <text x="356" y="82" class="t">Web app · Vue 3 + Vite</text>
+      <text x="356" y="104" class="s">TipTap document editor</text>
+      <text x="356" y="122" class="s">Vue Router · Pinia</text>
+      <text x="356" y="146" class="tag">FR-01 · 07 · 09 · 10 screens</text>
+      <path d="M300 108H340" class="ln" marker-end="url(#a)"/>
+      <text x="320" y="99" text-anchor="middle" class="lbl">/</text>
+
+      <!-- services -->
+      <rect x="340" y="180" width="250" height="350" rx="4" class="grp"/>
+      <text x="356" y="202" class="cap">Services · Node.js 24 + TypeScript</text>
+      <rect x="356" y="214" width="218" height="52" rx="3" class="box"/><text x="368" y="236" class="t">auth-service</text><text x="368" y="254" class="s">Google OIDC · JWT · roles</text>
+      <rect x="356" y="276" width="218" height="52" rx="3" class="box"/><text x="368" y="298" class="t">document-service</text><text x="368" y="316" class="s">drafts · numbering · approval · KORIN</text>
+      <rect x="356" y="338" width="218" height="52" rx="3" class="box"/><text x="368" y="360" class="t">archive-service</text><text x="368" y="378" class="s">search · PDF download log</text>
+      <rect x="356" y="400" width="218" height="52" rx="3" class="box"/><text x="368" y="422" class="t">signing-service</text><text x="368" y="440" class="s">PDF · digital signature · /verify</text>
+      <rect x="356" y="462" width="218" height="52" rx="3" class="box"/><text x="368" y="484" class="t">notification-service</text><text x="368" y="502" class="s">cron 08.00 · in-app · email</text>
+      <path d="M300 355H340" class="ln" marker-end="url(#a)"/>
+      <text x="320" y="346" text-anchor="middle" class="lbl">/api/*</text>
+
+      <!-- data -->
+      <rect x="640" y="50" width="210" height="480" rx="4" class="grp"/>
+      <text x="656" y="72" class="cap">Data</text>
+      <rect x="656" y="84" width="178" height="132" rx="3" class="box k"/>
+      <text x="668" y="108" class="t">MySQL 8</text>
+      <text x="668" y="130" class="s">one schema per service:</text>
+      <text x="668" y="148" class="s">auth · documents</text>
+      <text x="668" y="166" class="s">archive · notifications</text>
+      <text x="668" y="200" class="s">InnoDB row locks (FR-02)</text>
+      <rect x="656" y="232" width="178" height="58" rx="3" class="box"/><text x="668" y="256" class="t">Redis + BullMQ</text><text x="668" y="274" class="s">job queue, retries</text>
+      <rect x="656" y="306" width="178" height="58" rx="3" class="box"/><text x="668" y="330" class="t">MinIO</text><text x="668" y="348" class="s">final PDFs (S3 API)</text>
+      <rect x="656" y="380" width="178" height="58" rx="3" class="box"/><text x="668" y="404" class="t">Secret volume</text><text x="668" y="422" class="s">.p12 signing certificates</text>
+      <path d="M590 300H640" class="ln" marker-end="url(#a)"/>
+      <text x="615" y="291" text-anchor="middle" class="lbl">SQL</text>
+      <path d="M590 426H640" class="ln" marker-end="url(#a)"/>
+      <text x="615" y="417" text-anchor="middle" class="lbl">jobs</text>
+
+      <!-- external -->
+      <text x="890" y="40" class="cap">External</text>
+      <rect x="890" y="84" width="220" height="58" rx="3" class="box"/><text x="904" y="108" class="t">Google sign-in</text><text x="904" y="126" class="s">UISI Google Workspace</text>
+      <rect x="890" y="158" width="220" height="58" rx="3" class="box"/><text x="904" y="182" class="t">SMTP email</text><text x="904" y="200" class="s">reminders to heads</text>
+      <path d="M590 508H870V113H890" class="ln d" marker-end="url(#a)"/>
+      <path d="M870 187H890" class="ln d" marker-end="url(#a)"/>
+      <text x="730" y="550" text-anchor="middle" class="lbl">OAuth · SMTP</text>
+    </svg>
+    </div>
+    <figcaption>The gateway is the only public entry. Every service checks the same JWT, so division isolation (FR-10) and role checks (FR-06) hold everywhere. Only <code>/verify</code> is open without login.</figcaption>
+  </figure>
+</section>
+
+<hr>
+
+<section class="band">
+  <h2>Letter lifecycle</h2>
+  <p class="lead">The path one letter takes through the services. Every arrow is a status change, written to <code>document_logs</code> in the same transaction (FR-07).</p>
+  <figure class="fig">
+    <div class="scroll">
+    <svg viewBox="0 0 1120 300" role="img" aria-label="A letter is drafted in the editor, gets its number on submit, waits in the head's queue, is approved and signed as a PDF, can be sent to other divisions, and ends in the archive where it can be downloaded and verified by QR. A revision request sends it back keeping its number; a rejection or cancellation releases the number.">
+      <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="ar"/></marker></defs>
+      <rect x="10" y="60" width="140" height="58" rx="3" class="box"/><text x="80" y="84" text-anchor="middle" class="t">Draf</text><text x="80" y="104" text-anchor="middle" class="s">TipTap editor</text>
+      <rect x="190" y="60" width="150" height="58" rx="3" class="box"/><text x="265" y="84" text-anchor="middle" class="t">Diajukan</text><text x="265" y="104" text-anchor="middle" class="s">number 5/KI/12.26</text>
+      <rect x="380" y="60" width="140" height="58" rx="3" class="box"/><text x="450" y="84" text-anchor="middle" class="t">Review Kepala</text><text x="450" y="104" text-anchor="middle" class="s">approval queue</text>
+      <rect x="560" y="60" width="160" height="58" rx="3" class="box"/><text x="640" y="84" text-anchor="middle" class="t">Disahkan</text><text x="640" y="104" text-anchor="middle" class="s">signed PDF + QR</text>
+      <rect x="760" y="60" width="150" height="58" rx="3" class="box"/><text x="835" y="84" text-anchor="middle" class="t">Kirim KORIN</text><text x="835" y="104" text-anchor="middle" class="s">to other divisions</text>
+      <rect x="950" y="60" width="160" height="58" rx="3" class="box"/><text x="1030" y="84" text-anchor="middle" class="t">Arsip</text><text x="1030" y="104" text-anchor="middle" class="s">download · verify</text>
+
+      <path d="M150 89H190" class="ln" marker-end="url(#b)"/><text x="170" y="50" text-anchor="middle" class="tag">FR-05</text>
+      <path d="M340 89H380" class="ln" marker-end="url(#b)"/><text x="360" y="50" text-anchor="middle" class="tag">FR-01</text>
+      <path d="M520 89H560" class="ln" marker-end="url(#b)"/><text x="540" y="50" text-anchor="middle" class="tag">FR-06 · 12</text>
+      <path d="M720 89H760" class="ln" marker-end="url(#b)"/><text x="740" y="50" text-anchor="middle" class="tag">FR-11</text>
+      <path d="M910 89H950" class="ln" marker-end="url(#b)"/><text x="930" y="50" text-anchor="middle" class="tag">FR-08 · 03</text>
+
+      <rect x="190" y="210" width="170" height="58" rx="3" class="box"/><text x="275" y="234" text-anchor="middle" class="t">Perlu revisi</text><text x="275" y="254" text-anchor="middle" class="s">keeps number + /REV.n</text>
+      <rect x="430" y="210" width="190" height="58" rx="3" class="box"/><text x="525" y="234" text-anchor="middle" class="t">Ditolak / Dibatalkan</text><text x="525" y="254" text-anchor="middle" class="s">number back to the pool</text>
+      <path d="M430 118V165H275V210" class="ln" marker-end="url(#b)"/><text x="352" y="157" text-anchor="middle" class="lbl">kembalikan</text>
+      <path d="M470 118V165H525V210" class="ln" marker-end="url(#b)"/><text x="512" y="157" text-anchor="start" class="lbl">tolak</text>
+      <path d="M190 239H80V118" class="ln" marker-end="url(#b)"/><text x="135" y="231" text-anchor="middle" class="lbl">edit, resubmit</text>
+      <text x="660" y="214" class="s">FR-04: a letter waiting over 24 hours in review</text>
+      <text x="660" y="232" class="s">triggers a reminder to the head at 08.00.</text>
+      <text x="660" y="262" class="s">FR-02: a row lock makes simultaneous submits</text>
+      <text x="660" y="280" class="s">take turns, so no number is ever issued twice.</text>
+    </svg>
+    </div>
+    <figcaption>Approval queues a signing job; the signing service renders the PDF from the same template the editor shows, signs it with the head's certificate, adds the QR code and stores it in MinIO.</figcaption>
+  </figure>
+</section>
+
+<hr>
+
+<section class="band">
+  <h2>Technology choices</h2>
+  <p class="lead">One language (TypeScript) from the editor to the PDF, all of it open source and self-hosted on the UISI server.</p>
+  <table class="stack">
+    <thead><tr><th>Layer</th><th>Choice</th><th>Why</th></tr></thead>
+    <tbody id="stack"></tbody>
+  </table>
+</section>
+
+<hr>
+
+<section class="band">
+  <h2>Why Node.js and not PHP / Laravel</h2>
+  <p class="lead">Laravel is a solid framework and would also work. For this product, the editor and the PDF pipeline decide it.</p>
+  <table class="stack">
+    <thead><tr><th>Concern</th><th>Node.js + Vue</th><th>Laravel + Vue</th></tr></thead>
+    <tbody id="cmp"></tbody>
+  </table>
+  <p class="note">If the team decides on PHP anyway, the equivalent stack is <b>Laravel + Inertia + Vue 3 + TipTap</b>, with Browsershot (Puppeteer) for PDFs. The architecture diagram stays the same; only the service runtime changes.</p>
+</section>
+
+<hr>
+
+<section class="band">
+  <h2>Where each requirement lives</h2>
+  <table class="stack">
+    <thead><tr><th>FR</th><th>Requirement</th><th>Service</th><th>Screen</th></tr></thead>
+    <tbody id="fr"></tbody>
+  </table>
+</section>
+
+<script>
+{
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const rows = (id, data, win) => {
+    document.getElementById(id).innerHTML = data.map((r) =>
+      `<tr>${r.map((c, i) => `<td${win && i === win[r[0]] ? ' class="win"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('');
+  };
+
+  rows('stack', [
+    ['Web app', 'Vue 3 + Vite, Vue Router, Pinia', 'Components keep a growing set of screens maintainable; TipTap has an official Vue package; built once into static files the gateway serves.'],
+    ['Document editor', 'TipTap (on ProseMirror)', 'You define exactly which formatting a letter allows (headings, lists, tables, bold). The kop, number and signature block become fixed custom blocks staff cannot break. Saves clean JSON and HTML. Core is MIT and free.'],
+    ['API services', 'Node.js 24 + Express + TypeScript, Zod validation', 'Small, fast services that share types with the web app. The FR-02/05/10 code written so far carries over.'],
+    ['Sign-in', 'Google OpenID Connect + JWT', 'UISI accounts sign in with Google; each service only verifies the JWT.'],
+    ['Database', 'MySQL 8 (InnoDB)', 'Transactions and row locks keep letter numbers unique under load.'],
+    ['Job queue', 'Redis + BullMQ', 'Signing and email run in the background with automatic retries (FR-04 asks for 3).'],
+    ['PDF rendering', 'Puppeteer (headless Chromium)', 'Renders the same HTML template as the editor preview, so the PDF matches what the head approved.'],
+    ['Digital signature', '@signpdf/signpdf with the head’s .p12', 'Embeds a PAdES signature that Adobe Acrobat shows as valid (FR-12).'],
+    ['QR verification', 'qrcode + SHA-256 hash of the final PDF', 'The QR links to /verify/{hash}; any change to the file breaks the match (FR-03).'],
+    ['File storage', 'MinIO (S3 compatible, self-hosted)', 'Keeps final PDFs out of the database and off any single container.'],
+    ['Email', 'Nodemailer via the job queue', 'Reminder emails retry on SMTP failure without blocking other users.'],
+    ['Gateway and hosting', 'Traefik + Let’s Encrypt, Docker Compose', 'HTTPS for Google sign-in, one public entry, each service scaled by replica count.'],
+  ]);
+
+  rows('cmp', [
+    ['Document editor', 'TipTap runs in the same language as the API; letter blocks can be validated on both sides with shared code', 'TipTap still works in the browser, but validation is written twice (JS and PHP)'],
+    ['PDF that matches the editor', 'Puppeteer is native to Node', 'Browsershot calls Puppeteer through Node anyway; DomPDF handles complex layouts poorly'],
+    ['Microservice containers', 'Each service is one small Node process', 'Each service needs PHP-FPM plus a web server, so containers are heavier'],
+    ['Work already done', 'Numbering, isolation and their tests carry over', 'Rewrite of the existing backend'],
+    ['Built-in features', 'Pick libraries yourself (validation, queue, ORM)', 'Eloquent, auth, queues and scheduler included; faster for CRUD'],
+    ['Team skills', 'One language (TypeScript) front to back', 'PHP for the API, JavaScript for the editor'],
+  ]);
+
+  rows('fr', [
+    ['FR-01', 'Approval queue on the head of division dashboard', 'document-service', 'Beranda'],
+    ['FR-02', 'No duplicate numbers; reuse released numbers', 'document-service', 'Editor (submit)'],
+    ['FR-03', 'Verify authenticity by scanning a QR code', 'signing-service (public)', 'Verification page'],
+    ['FR-04', 'Reminders for letters waiting over 24 hours', 'notification-service', 'Notification bell'],
+    ['FR-05', 'Letter number and archive code on submit', 'document-service', 'Editor (submit)'],
+    ['FR-06', 'Only heads of division can approve (RBAC)', 'auth-service + document-service', 'Review page'],
+    ['FR-07', 'Status history timeline', 'document-service', 'Detail page'],
+    ['FR-08', 'Archive search and official PDF download', 'archive-service', 'Arsip'],
+    ['FR-09', 'Write drafts in the built-in editor', 'document-service', 'Editor (TipTap)'],
+    ['FR-10', 'Workspace isolated by division and role', 'auth-service + every service', 'All screens'],
+    ['FR-11', 'Send letters to other divisions (KORIN)', 'document-service', 'Kotak Masuk KORIN'],
+    ['FR-12', 'Sign the approved letter as a certified PDF', 'signing-service', 'Review page (Setujui)'],
+  ]);
+}
+</script>
+</body>
+</html>
