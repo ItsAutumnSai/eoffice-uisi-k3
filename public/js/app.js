@@ -66,7 +66,11 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (sel, el = root) => el.querySelector(sel);
 const $$ = (sel, el = root) => [...el.querySelectorAll(sel)];
 const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
-const roleLabel = (u) => (u.role === 'HEAD' ? `Kepala ${u.division_name}` : `Staf ${u.division_name}`);
+const ROLE_LABEL = { STAFF: 'Staf', HEAD: 'Kepala Divisi', STUDENT_AFFAIRS_HEAD: 'Kepala Kemahasiswaan' };
+const roleLabel = (u) => ({
+  HEAD: `Kepala ${u.division_name}`,
+  STUDENT_AFFAIRS_HEAD: 'Kepala Kemahasiswaan',
+}[u.role] ?? `Staf ${u.division_name}`);
 const parseDate = (v) => (v ? new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? '' : 'Z')) : null);
 
 function fmtDate(v) {
@@ -887,7 +891,7 @@ async function renderAdmin(tab) {
           <tr>
             <td><div class="person"><span class="avatar soft">${esc(initials(u.name))}</span><div>${esc(u.name)}${u.id === me.id ? ' <span class="sub">(Anda)</span>' : ''}<div class="sub">${esc(u.email)}</div></div></div></td>
             <td>${esc(u.division_name)}<div class="sub">${esc(u.division_code)}</div></td>
-            <td>${u.role === 'HEAD' ? 'Kepala Divisi' : 'Staf'}${u.is_admin ? '<div><span class="pill REVISION_REQUESTED">Admin</span></div>' : ''}</td>
+            <td>${esc(ROLE_LABEL[u.role] ?? u.role)}${u.is_admin ? '<div><span class="pill REVISION_REQUESTED">Admin</span></div>' : ''}</td>
             <td>${statusChip(u.is_active)}</td>
             <td class="actions-col"><div class="row-actions">
               <button type="button" class="btn btn-sm" data-edit="${u.id}">${I.pencil}Edit</button>
@@ -960,14 +964,12 @@ async function renderAdmin(tab) {
             <select class="select" id="f-division" name="division_id" required><option value="">Pilih divisi</option>${divisionOptions(user?.division_id)}</select></div>
           <div class="field"><label for="f-role">Peran <span class="req">*</span></label>
             <select class="select" id="f-role" name="role">
-              <option value="STAFF" ${user?.role !== 'HEAD' ? 'selected' : ''}>Staf</option>
-              <option value="HEAD" ${user?.role === 'HEAD' ? 'selected' : ''}>Kepala Divisi</option>
+              ${Object.entries(ROLE_LABEL).map(([value, label]) => `<option value="${value}" ${(user?.role ?? 'STAFF') === value ? 'selected' : ''}>${label}</option>`).join('')}
             </select></div>
         </div>
         ${editing ? '' : passwordField('Kata sandi awal')}
-        <label class="check"><input type="checkbox" name="is_admin" ${user?.is_admin ? 'checked' : ''} ${self ? 'disabled' : ''}> Admin (dapat mengelola pengguna dan divisi)</label>
         ${editing ? `<label class="check"><input type="checkbox" name="is_active" ${user.is_active ? 'checked' : ''} ${self ? 'disabled' : ''}> Akun aktif (dapat masuk)</label>` : ''}
-        ${self ? '<p class="hint">Anda tidak dapat mencabut hak admin atau menonaktifkan akun Anda sendiri.</p>' : ''}`,
+        ${self ? '<p class="hint">Anda tidak dapat menonaktifkan akun Anda sendiri.</p>' : ''}`,
       onSubmit: async (form) => {
         const body = {
           name: form.elements.name.value,
@@ -975,7 +977,6 @@ async function renderAdmin(tab) {
           division_id: Number(form.elements.division_id.value) || null,
           role: form.elements.role.value,
         };
-        if (!self) body.is_admin = form.elements.is_admin.checked;
         if (editing && !self) body.is_active = form.elements.is_active.checked;
         if (!editing && form.elements.password.value) body.password = form.elements.password.value;
         if (!body.division_id) throw new Error('Divisi wajib dipilih');
