@@ -1,11 +1,25 @@
+import path from 'node:path';
 import express from 'express';
 import { authenticate, login } from './auth.js';
+import { pool } from './db.js';
 import { HttpError } from './errors.js';
 import { documentsRouter } from './routes/documents.js';
 
+const PUBLIC_DIR = path.resolve(import.meta.dirname, '../public');
+
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '5mb' }));
+
+  // Frontend (login + division workspace). Static files, no build step.
+  app.use(express.static(PUBLIC_DIR));
+
+  // Liveness/readiness probe for Docker or a load balancer.
+  app.get('/healthz', async (_req, res) => {
+    await pool.query('SELECT 1');
+    res.json({ ok: true });
+  });
 
   app.post('/api/auth/login', async (req, res) => {
     const { email, password } = req.body ?? {};
@@ -18,6 +32,13 @@ export function createApp() {
   app.use('/api', authenticate);
   app.get('/api/auth/me', (req, res) => res.json({ user: req.user }));
   app.use('/api/documents', documentsRouter);
+
+  app.get('/api/categories', async (_req, res) => {
+    const [rows] = await pool.query(
+      `SELECT id, name, archive_code FROM document_categories WHERE is_active = TRUE ORDER BY name`,
+    );
+    res.json({ data: rows });
+  });
 
   app.use((_req, _res, next) => next(new HttpError(404, 'Endpoint tidak ditemukan')));
 

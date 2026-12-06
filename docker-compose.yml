@@ -1,0 +1,52 @@
+# Production stack: MySQL 8 + the E-Office app (one Node worker per CPU core).
+#   cp .env.example .env    # set DB_PASSWORD, JWT_SECRET, MYSQL_ROOT_PASSWORD
+#   docker compose up -d --build
+#   docker compose run --rm app node scripts/seed.js   # optional dummy data
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-eofficeuisi}
+      MYSQL_USER: ${DB_USER:-eoffice}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      TZ: UTC
+    command: ["--max-connections=500", "--innodb-buffer-pool-size=4G"]
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ["node", "scripts/migrate.js"]
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      PORT: 3000
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-0}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:

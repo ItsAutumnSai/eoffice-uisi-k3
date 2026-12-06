@@ -12,6 +12,10 @@ export const config = {
   timeZone: process.env.APP_TZ ?? 'Asia/Jakarta',
   jwtSecret: required('JWT_SECRET'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '8h',
+  // Worker processes. 0 = one per CPU core; 1 = single process (development).
+  workers: Number(process.env.WEB_CONCURRENCY ?? 1),
+  // Connections per worker. Keep workers * dbPoolSize below MySQL max_connections (default 151).
+  dbPoolSize: Number(process.env.DB_POOL_SIZE ?? 10),
   db: {
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? 3306),
