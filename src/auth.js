@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { HttpError } from './errors.js';
 
-const USER_COLUMNS = `u.id, u.name, u.email, u.role, u.division_id, d.code AS division_code, d.name AS division_name`;
+const USER_COLUMNS = `u.id, u.name, u.email, u.role, u.is_admin, u.division_id, d.code AS division_code, d.name AS division_name`;
 
 export async function login(email, password) {
   const [[user]] = await pool.query(
@@ -20,7 +20,11 @@ export async function login(email, password) {
   return issueSession(user);
 }
 
+// MySQL returns BOOLEAN columns as 0/1.
+const toUser = (row) => ({ ...row, is_admin: Boolean(row.is_admin) });
+
 function issueSession(user) {
+  user = toUser(user);
   const token = jwt.sign({ sub: String(user.id) }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
   return { token, user };
 }
@@ -58,6 +62,11 @@ export async function authenticate(req, _res, next) {
     [payload.sub],
   );
   if (!user) throw new HttpError(401, 'Sesi tidak valid atau telah berakhir');
-  req.user = user;
+  req.user = toUser(user);
+  next();
+}
+
+export function requireAdmin(req, _res, next) {
+  if (!req.user?.is_admin) throw new HttpError(403, 'Hanya admin yang dapat mengakses halaman ini');
   next();
 }
