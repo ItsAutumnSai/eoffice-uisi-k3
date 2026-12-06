@@ -23,6 +23,7 @@ const ACTION_LABEL = {
   REJECT: 'Ditolak',
   CANCEL: 'Dibatalkan',
   APPROVE: 'Disetujui',
+  SEND_KORIN: 'Dikirim sebagai KORIN ke divisi lain',
 };
 
 // ---------- Icons (lucide, MIT) ----------
@@ -289,6 +290,7 @@ function navItems(user) {
     { href: '#/buat', icon: I.filePlus, label: 'Buat Dokumen Baru', key: 'buat' },
     { href: '#/', icon: I.grid, label: user.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: true },
     { href: '#/dokumen', icon: I.folder, label: 'Dokumen Divisi', key: 'dokumen' },
+    { href: '#/korin', icon: I.inbox, label: 'Kotak Masuk KORIN', key: 'korin', badgeId: 'nav-korin-badge' },
     ...(user.is_admin ? [{ href: '#/admin', icon: I.shield, label: 'Admin', key: 'admin' }] : []),
   ];
 }
@@ -312,7 +314,7 @@ function renderShell({ active, crumb, head = '', body = '' }) {
       </div>
       <div class="menu-label">Menu</div>
       <nav class="nav">
-        ${navItems(user).map((n) => `<a href="${n.href}" class="${n.key === active ? 'active' : ''}">${n.icon}<span>${n.label}</span>${n.badge ? '<span class="badge" id="nav-badge" hidden></span>' : ''}</a>`).join('')}
+        ${navItems(user).map((n) => `<a href="${n.href}" class="${n.key === active ? 'active' : ''}">${n.icon}<span>${n.label}</span>${n.badge ? '<span class="badge" id="nav-badge" hidden></span>' : ''}${n.badgeId ? `<span class="badge" id="${n.badgeId}" hidden></span>` : ''}</a>`).join('')}
       </nav>
       <div class="side-foot">
         <button type="button" id="logout">${I.logout}<span>Keluar</span></button>
@@ -346,6 +348,16 @@ async function loadBadge() {
     const n = user.role === 'HEAD' ? data.length : data.filter((d) => d.created_by === user.id).length;
     const badge = document.getElementById('nav-badge');
     if (badge && n > 0) { badge.textContent = n >= 100 ? '99+' : n; badge.hidden = false; }
+  } catch { /* badge is optional */ }
+  loadKorinBadge();
+}
+
+// FR-11: unread letters in the division's KORIN inbox.
+async function loadKorinBadge() {
+  try {
+    const { unread } = await api('/api/korin/inbox?limit=1');
+    const badge = document.getElementById('nav-korin-badge');
+    if (badge) { badge.textContent = unread >= 100 ? '99+' : unread; badge.hidden = !unread; }
   } catch { /* badge is optional */ }
 }
 
@@ -531,6 +543,62 @@ async function renderList(mode) {
   await load();
 }
 
+// ---------- Kotak Masuk KORIN (FR-11) ----------
+async function renderKorinInbox() {
+  const user = memorySession.user;
+  renderShell({
+    active: 'korin',
+    crumb: 'Kotak Masuk KORIN',
+    head: pageHead('Kotak Masuk KORIN', `Surat dari divisi lain untuk Divisi ${esc(user.division_name)}.`),
+    body: `<section class="card">
+      <div class="card-head"><div><h2>Surat masuk</h2><p>Surat yang sudah disetujui dan dikirim ke divisi Anda.</p></div>
+        <div class="tools"><div class="input search">${I.search}<input type="search" placeholder="Cari perihal, nomor, atau divisi pengirim" aria-label="Cari"></div></div></div>
+      <div id="list"><div class="state"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div></div></div>
+      <div class="card-foot"><span id="list-foot">Memuat…</span></div>
+    </section>`,
+  });
+  let rows = [];
+  let q = '';
+  const draw = () => {
+    const term = q.toLowerCase();
+    const shown = rows.filter((r) => !term || [r.title, r.archive_number, r.sender_division_name, r.sent_by_name].some((v) => (v ?? '').toLowerCase().includes(term)));
+    $('#list').innerHTML = !rows.length
+      ? `<div class="state"><div class="ic">${I.inbox}</div><h3>Belum ada KORIN masuk</h3><p>Surat yang dikirim divisi lain ke Divisi ${esc(user.division_name)} akan muncul di sini.</p></div>`
+      : !shown.length
+        ? `<div class="state"><div class="ic">${I.search}</div><h3>Tidak ada hasil</h3><p>Tidak ada surat yang cocok dengan pencarian Anda.</p></div>`
+        : `<div class="table-wrap"><table>
+          <thead><tr><th>Nomor Surat</th><th>Perihal</th><th>Dari</th><th>Catatan disposisi</th><th>Diterima</th></tr></thead>
+          <tbody>${shown.map((r) => `
+            <tr data-id="${r.id}" tabindex="0" class="${r.read_at ? '' : 'unread'}">
+              <td class="doc-no">${esc(r.archive_number)}</td>
+              <td class="doc-title"><strong>${r.read_at ? '' : '<span class="dot-new" aria-label="Belum dibuka"></span>'}${esc(r.title)}</strong><span>${esc(r.category_name)}</span></td>
+              <td>Divisi ${esc(r.sender_division_name)}<div class="sub">${esc(r.sent_by_name)}</div></td>
+              <td>${r.note ? esc(r.note) : '<span class="sub">—</span>'}</td>
+              <td>${esc(fmtDate(r.sent_at))}<div class="sub">${esc(relTime(r.sent_at))}</div></td>
+            </tr>`).join('')}</tbody></table></div>`;
+    $('#list-foot').textContent = `Menampilkan ${shown.length} dari ${rows.length} surat`;
+    $$('tbody tr').forEach((tr) => {
+      const open = () => go(`#/dokumen/${tr.dataset.id}`);
+      tr.addEventListener('click', open);
+      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    });
+  };
+  async function load() {
+    try {
+      ({ data: rows } = await api('/api/korin/inbox?limit=100'));
+      draw();
+    } catch (err) {
+      if (err.status === 401) return;
+      $('#list').innerHTML = `<div class="state error"><div class="ic">${I.x}</div><h3>Gagal memuat Kotak Masuk KORIN</h3><p>${esc(err.message)}</p>
+        <button class="btn btn-primary" type="button" id="retry">${I.arrow}Muat Ulang</button></div>`;
+      $('#list-foot').textContent = 'Data belum tersedia';
+      $('#retry').addEventListener('click', load);
+    }
+  }
+  $('.search input').addEventListener('input', (e) => { q = e.target.value.trim(); if (rows.length) draw(); });
+  await load();
+}
+
 // ---------- Paper (letter preview / editor) ----------
 function paper(doc, { editable = false, categoryName = '' } = {}) {
   const user = memorySession.user;
@@ -570,7 +638,7 @@ function renderTimeline(logs) {
       <li class="tl-item tone-${TONE[status] ?? 'muted'}${last ? ' current' : ''}"${last ? ' aria-current="step"' : ''}>
         <span class="tl-dot" aria-hidden="true"></span>
         <div class="tl-body">
-          <div class="tl-head"><strong>${esc(STATUS_LABEL[status] ?? status)}</strong>${last ? '<span class="tl-now">Status terakhir</span>' : ''}</div>
+          <div class="tl-head"><strong>${l.action_type === 'SEND_KORIN' ? 'Terkirim KORIN' : esc(STATUS_LABEL[status] ?? status)}</strong>${last ? '<span class="tl-now">Status terakhir</span>' : ''}</div>
           <div>${esc(ACTION_LABEL[l.action_type] ?? l.action_type)}</div>
           <div class="sub">${esc(fmtDate(l.created_at))} WIB</div>
           <div class="sub">${esc(l.user_name)} · ${esc(actorRole)}</div>
@@ -598,6 +666,7 @@ async function renderDetail(id) {
   }
 
   const isHead = user.role === 'HEAD' && doc.division_id === user.division_id;
+  const received = doc.division_id !== user.division_id; // opened through a KORIN grant
   const isAuthor = doc.created_by === user.id;
   const reviewing = isHead && doc.status === 'SUBMITTED';
   const crumb = reviewing ? 'Review dan Persetujuan' : 'Detail Dokumen';
@@ -631,7 +700,7 @@ async function renderDetail(id) {
   }
 
   $('.content').innerHTML = `
-    <div><a class="btn btn-sm" href="${isHead ? '#/' : '#/dokumen'}">${I.arrowLeft}Kembali</a></div>
+    <div><a class="btn btn-sm" href="${received ? '#/korin' : isHead ? '#/' : '#/dokumen'}">${I.arrowLeft}Kembali</a></div>
     <div id="note-slot"></div>
     <div class="split">
       <section class="card">
@@ -648,6 +717,7 @@ async function renderDetail(id) {
           <div class="kv"><div class="k">Tanggal pengajuan</div><div class="v">${esc(fmtDate(doc.submitted_at))}</div></div>
         </div></div>
         ${actions.join('')}
+        <div id="korin-slot"></div>
         <div class="panel"><h3>Riwayat perjalanan surat</h3><div class="body" id="history"></div></div>
       </aside>
     </div>`;
@@ -672,6 +742,83 @@ async function renderDetail(id) {
     }
   }
   loadHistory();
+  loadKorin();
+
+  // FR-11: the owning division sends approved letters as KORIN; a receiving division
+  // sees who sent it and the disposition note.
+  async function loadKorin() {
+    const slot = $('#korin-slot');
+    if (!slot || (doc.status === 'CANCELLED' && !received)) return;
+    let routings = [];
+    let divisions = [];
+    try {
+      [{ data: routings }, { data: divisions }] = await Promise.all([
+        api(`/api/documents/${doc.id}/korin`),
+        received ? { data: [] } : api('/api/divisions'),
+      ]);
+    } catch (err) {
+      if (err.status !== 401) slot.innerHTML = `<div class="panel"><h3>KORIN</h3><div class="body"><p class="field-error">${esc(err.message)}</p></div></div>`;
+      return;
+    }
+
+    if (received) {
+      const mine = routings.find((r) => r.division_id === user.division_id);
+      if (!mine) return;
+      slot.innerHTML = `<div class="panel"><h3>KORIN diterima</h3><div class="body">
+        <div class="kv"><div class="k">Dari</div><div class="v">Divisi ${esc(mine.sender_division_name)}</div></div>
+        <div class="kv"><div class="k">Dikirim oleh</div><div class="v">${esc(mine.sent_by_name)} · ${esc(fmtDate(mine.sent_at))}</div></div>
+        <div class="kv"><div class="k">Catatan disposisi</div><div class="v">${esc(mine.note || '—')}</div></div>
+      </div></div>`;
+      if (!mine.read_at) api(`/api/documents/${doc.id}/korin/read`, { method: 'POST', body: {} }).then(loadKorinBadge).catch(() => {});
+      return;
+    }
+
+    const canSend = doc.status === 'APPROVED';
+    const sentTo = new Set(routings.map((r) => r.division_id));
+    const options = divisions.filter((d) => d.id !== doc.division_id && !sentTo.has(d.id));
+    const preset = options.some((d) => d.id === doc.recipient_division_id) ? doc.recipient_division_id : null;
+    slot.innerHTML = `<div class="panel"><h3>Kirim KORIN</h3><div class="body">
+      ${canSend ? '' : `<p class="hint">${doc.status === 'REJECTED' ? 'Surat yang ditolak' : 'Surat yang belum disetujui'} tidak dapat dikirim. KORIN hanya untuk surat berstatus Disetujui.</p>`}
+      <div class="field"><label for="korin-division">Divisi tujuan <span class="req">*</span></label>
+        <select class="select" id="korin-division" ${canSend ? '' : 'disabled'}>
+          <option value="">Pilih divisi tujuan</option>
+          ${options.map((d) => `<option value="${d.id}" ${d.id === preset ? 'selected' : ''}>${esc(d.name)} (${esc(d.code)})</option>`).join('')}
+        </select>
+        <p class="field-error" id="korin-error" hidden></p></div>
+      <div class="field"><label for="korin-note">Catatan disposisi</label>
+        <textarea class="textarea" id="korin-note" maxlength="2000" placeholder="Contoh: Mohon ditindaklanjuti sebelum 15 Desember" ${canSend ? '' : 'disabled'}></textarea></div>
+      <button type="button" class="btn btn-primary btn-block" id="korin-send" ${canSend ? '' : 'disabled aria-disabled="true"'}>Kirim KORIN</button>
+      ${routings.length ? `<div class="kv"><div class="k">Sudah dikirim ke</div><div class="v">
+        <ul class="korin-sent">${routings.map((r) => `<li><strong>Divisi ${esc(r.division_name)}</strong><span class="sub">${esc(r.sent_by_name)} · ${esc(fmtDate(r.sent_at))} · ${r.read_at ? 'Sudah dibuka' : 'Belum dibuka'}</span>${r.note ? `<span class="sub">“${esc(r.note)}”</span>` : ''}</li>`).join('')}</ul>
+      </div></div>` : ''}
+    </div></div>`;
+    if (!canSend) return;
+
+    const select = $('#korin-division');
+    const showError = (msg) => {
+      $('#korin-error').textContent = msg;
+      $('#korin-error').hidden = !msg;
+      select.classList.toggle('is-invalid', !!msg);
+    };
+    select.addEventListener('change', () => showError(''));
+    $('#korin-send').addEventListener('click', async (e) => {
+      const divisionId = Number(select.value);
+      if (!divisionId) { showError('Pilih divisi atau pejabat tujuan pengiriman'); select.focus(); return; }
+      e.currentTarget.disabled = true;
+      try {
+        await api(`/api/documents/${doc.id}/korin`, {
+          method: 'POST', body: { division_id: divisionId, note: $('#korin-note').value.trim() || null },
+        });
+        toast(`KORIN terkirim ke Divisi ${divisions.find((d) => d.id === divisionId)?.name ?? ''}.`);
+        loadKorin();
+        loadHistory();
+      } catch (err) {
+        if (err.status === 401) return;
+        showError(err.message);
+        e.currentTarget.disabled = false;
+      }
+    });
+  }
 
   $$('[data-act]').forEach((btn) => btn.addEventListener('click', async () => {
     const act = btn.dataset.act;
@@ -1208,6 +1355,7 @@ async function render() {
   let m;
   if (hash === '#/' || hash === '#') return renderList(memorySession.user.role === 'HEAD' ? 'queue' : 'mine');
   if (hash === '#/dokumen') return renderList('division');
+  if (hash === '#/korin') return renderKorinInbox();
   if (hash === '#/buat') return renderEditor(null);
   if ((m = hash.match(/^#\/dokumen\/(\d+)\/edit$/))) return renderEditor(Number(m[1]));
   if ((m = hash.match(/^#\/dokumen\/(\d+)$/))) return renderDetail(Number(m[1]));

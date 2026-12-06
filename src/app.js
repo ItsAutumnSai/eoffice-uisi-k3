@@ -4,6 +4,7 @@ import { authenticate, login } from './auth.js';
 import { pool } from './db.js';
 import { HttpError } from './errors.js';
 import { adminRouter } from './routes/admin.js';
+import { listInbox } from './services/korin.js';
 import { documentsRouter } from './routes/documents.js';
 import { googleEnabled, googleRouter } from './google.js';
 
@@ -39,6 +40,13 @@ export function createApp() {
   app.get('/api/auth/me', (req, res) => res.json({ user: req.user }));
   app.use('/api/documents', documentsRouter);
   app.use('/api/admin', adminRouter);
+
+  // FR-11: Kotak Masuk KORIN of the user's division.
+  app.get('/api/korin/inbox', async (req, res) => {
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    res.json(await listInbox(req.user, { limit, offset }));
+  });
 
   // FR-09: choices for "Divisi/Penerima Tujuan" in the letter form.
   app.get('/api/divisions', async (_req, res) => {

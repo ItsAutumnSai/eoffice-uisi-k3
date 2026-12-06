@@ -351,6 +351,13 @@ tbody tr:hover td { background: var(--bg); }
 }
 .toast.error { background: var(--brand); }
 
+/* KORIN (FR-11) */
+.korin-sent { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.korin-sent li { display: grid; gap: 1px; }
+tr.unread td { background: #fffdf3; }
+tr.unread strong { font-weight: 700; }
+.dot-new { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-right: 6px; vertical-align: middle; }
+
 /* Admin page */
 .filter-select { height: 36px; width: auto; max-width: 240px; font-size: 13px; }
 .actions-col { text-align: right; white-space: nowrap; }

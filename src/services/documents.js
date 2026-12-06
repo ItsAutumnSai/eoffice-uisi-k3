@@ -31,7 +31,7 @@ export const OUTSIDE_WORKSPACE = 'Akses Ditolak: Dokumen ini berada di luar ruan
 const PRIVATE_DRAFT = 'Akses Ditolak: Draf ini hanya dapat dibuka oleh pembuatnya';
 
 // FR-10: an existing document the user may not open is refused with 403 (a missing one is 404).
-function assertWorkspaceAccess(user, doc, { allowRecipients }) {
+export function assertWorkspaceAccess(user, doc, { allowRecipients }) {
   if (doc.division_id === user.division_id) {
     if (doc.status === 'DRAFT' && doc.created_by !== user.id) throw forbidden(PRIVATE_DRAFT);
     return;
@@ -89,7 +89,7 @@ async function lockOwnDocument(conn, user, id) {
   return doc;
 }
 
-async function log(conn, { documentId, userId, action, from, to, archiveNumber = null, note = null }) {
+export async function logAction(conn, { documentId, userId, action, from, to, archiveNumber = null, note = null }) {
   await conn.query(
     `INSERT INTO document_logs
        (document_id, user_id, action_type, status_from, status_to, archive_number, note)
@@ -143,7 +143,7 @@ export async function createDocument(user, { title, content = null, categoryId, 
        VALUES (?, ?, ?, ?, ?, ?)`,
       [user.division_id, categoryId, recipientDivisionId, user.id, title, content],
     );
-    await log(conn, { documentId: result.insertId, userId: user.id, action: 'CREATE', from: null, to: 'DRAFT' });
+    await logAction(conn, { documentId: result.insertId, userId: user.id, action: 'CREATE', from: null, to: 'DRAFT' });
     return getDocument(user, result.insertId, conn);
   });
 }
@@ -164,7 +164,7 @@ export async function updateDocument(user, id, { title, content, categoryId, rec
        WHERE id = ?`,
       [title ?? null, content ?? null, categoryId ?? null, id],
     );
-    await log(conn, { documentId: id, userId: user.id, action: 'UPDATE', from: doc.status, to: doc.status });
+    await logAction(conn, { documentId: id, userId: user.id, action: 'UPDATE', from: doc.status, to: doc.status });
     return getDocument(user, id, conn);
   });
 }
@@ -215,7 +215,7 @@ export async function submitDocument(user, id, { now = new Date() } = {}) {
        WHERE id = ?`,
       [letterNumberId, revisionNo, archiveNumber, category.archive_code, id],
     );
-    await log(conn, { documentId: id, userId: user.id, action, from: doc.status, to: 'SUBMITTED', archiveNumber });
+    await logAction(conn, { documentId: id, userId: user.id, action, from: doc.status, to: 'SUBMITTED', archiveNumber });
     return getDocument(user, id, conn);
   });
 }
@@ -226,7 +226,7 @@ export async function requestRevision(user, id, { note }) {
     const doc = await lockOwnDocument(conn, user, id);
     requireStatus(doc, ['SUBMITTED']);
     await conn.query(`UPDATE documents SET status = 'REVISION_REQUESTED' WHERE id = ?`, [id]);
-    await log(conn, {
+    await logAction(conn, {
       documentId: id, userId: user.id, action: 'REQUEST_REVISION',
       from: doc.status, to: 'REVISION_REQUESTED', archiveNumber: doc.archive_number, note,
     });
@@ -243,7 +243,7 @@ async function closeAndRelease(conn, user, doc, { status, action, note = null })
      WHERE id = ?`,
     [status, doc.id],
   );
-  await log(conn, {
+  await logAction(conn, {
     documentId: doc.id, userId: user.id, action,
     from: doc.status, to: status, archiveNumber: doc.archive_number, note,
   });
@@ -277,7 +277,7 @@ export async function approveDocument(user, id) {
     requireStatus(doc, ['SUBMITTED']);
     await markNumberUsed(conn, doc.letter_number_id);
     await conn.query(`UPDATE documents SET status = 'APPROVED' WHERE id = ?`, [id]);
-    await log(conn, {
+    await logAction(conn, {
       documentId: id, userId: user.id, action: 'APPROVE',
       from: doc.status, to: 'APPROVED', archiveNumber: doc.archive_number,
     });
