@@ -35,6 +35,13 @@ function optionalId(body, key, { required = false } = {}) {
   return value;
 }
 
+// recipient_division_id: a positive id, null to clear it, or absent to leave it unchanged.
+function recipientDivision(body) {
+  if (!body || !('recipient_division_id' in body)) return undefined;
+  if (body.recipient_division_id === null) return null;
+  return optionalId(body, 'recipient_division_id');
+}
+
 export const documentsRouter = Router();
 
 documentsRouter.get('/', async (req, res) => {
@@ -50,6 +57,7 @@ documentsRouter.post('/', async (req, res) => {
     title: optionalString(req.body, 'title', { required: true, max: 255 }),
     content: optionalString(req.body, 'content'),
     categoryId: optionalId(req.body, 'category_id', { required: true }),
+    recipientDivisionId: recipientDivision(req.body) ?? null,
   });
   res.status(201).json({ data: doc });
 });
@@ -67,6 +75,7 @@ documentsRouter.patch('/:id', async (req, res) => {
     title: optionalString(req.body, 'title', { max: 255 }),
     content: optionalString(req.body, 'content'),
     categoryId: optionalId(req.body, 'category_id'),
+    recipientDivisionId: recipientDivision(req.body),
   });
   res.json({ data: doc });
 });

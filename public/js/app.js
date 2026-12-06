@@ -546,6 +546,7 @@ function paper(doc, { editable = false, categoryName = '' } = {}) {
     <p class="number">Nomor: ${esc(number)}</p>
     <div class="meta">
       <span>Dari</span><span>:</span><span>Divisi ${esc(dari)}</span>
+      ${editable || doc.recipient_division_name ? `<span>Kepada</span><span>:</span><span id="paper-kepada">${doc.recipient_division_name ? `Divisi ${esc(doc.recipient_division_name)}` : '—'}</span>` : ''}
       <span>Perihal</span><span>:</span><span id="paper-perihal">${esc(doc.title || '—')}</span>
       <span>Tanggal</span><span>:</span><span>${esc(fmtLongDate(parseDate(doc.submitted_at) ?? new Date()))}</span>
     </div>
@@ -619,6 +620,7 @@ async function renderDetail(id) {
           <div class="kv"><div class="k">Nomor surat</div><div class="v">${esc(doc.archive_number ?? 'Belum diberikan')}</div></div>
           <div class="kv"><div class="k">Pembuat</div><div class="v">${esc(doc.created_by_name)}</div></div>
           <div class="kv"><div class="k">Divisi pemilik</div><div class="v">${esc(doc.division_name)}</div></div>
+          ${doc.recipient_division_name ? `<div class="kv"><div class="k">Divisi tujuan</div><div class="v">${esc(doc.recipient_division_name)}</div></div>` : ''}
           <div class="kv"><div class="k">Tanggal pengajuan</div><div class="v">${esc(fmtDate(doc.submitted_at))}</div></div>
         </div></div>
         ${actions.join('')}
@@ -669,10 +671,14 @@ async function renderEditor(id) {
   });
 
   let categories;
+  let divisions;
   let doc = { title: '', content: '', status: 'DRAFT', category_id: null };
   try {
-    const [cats, existing] = await Promise.all([api('/api/categories'), id ? api(`/api/documents/${id}`) : null]);
+    const [cats, divs, existing] = await Promise.all([
+      api('/api/categories'), api('/api/divisions'), id ? api(`/api/documents/${id}`) : null,
+    ]);
     categories = cats.data;
+    divisions = divs.data;
     if (existing) doc = existing.data;
   } catch (err) {
     if (err.status === 401) return;
@@ -705,16 +711,22 @@ async function renderEditor(id) {
       </section>
       <aside class="side-stack">
         <div class="panel"><h3>Informasi dokumen</h3><div class="body">
-          <div class="field"><label for="title">Perihal <span class="req">*</span></label>
-            <input class="text-input" id="title" maxlength="255" placeholder="Contoh: Undangan rapat koordinasi" value="${esc(doc.title)}"></div>
-          <div class="field"><label for="category">Kategori Kode Arsip <span class="req">*</span></label>
-            <select class="select" id="category">
+          <div class="field" data-field="title"><label for="title">Perihal <span class="req">*</span></label>
+            <input class="text-input" id="title" maxlength="255" placeholder="Contoh: Undangan rapat koordinasi" value="${esc(doc.title)}" aria-describedby="title-error">
+            <p class="field-error" id="title-error" hidden>Perihal wajib diisi.</p></div>
+          <div class="field" data-field="category"><label for="category">Kategori Kode Arsip <span class="req">*</span></label>
+            <select class="select" id="category" aria-describedby="category-error">
               <option value="">Pilih kategori</option>
               ${categories.map((c) => `<option value="${c.id}" ${c.id === doc.category_id ? 'selected' : ''}>${esc(c.name)}${c.archive_code ? ` (${esc(c.archive_code)})` : ' — kode belum diatur'}</option>`).join('')}
-            </select></div>
-          <div class="field"><label for="division">Divisi pemilik surat <span class="req">*</span></label>
-            <select class="select" id="division" disabled><option>Divisi ${esc(user.division_name)}</option></select>
-            <p class="hint">Surat hanya dapat dibuat untuk divisi akun Anda.</p></div>
+            </select>
+            <p class="field-error" id="category-error" hidden>Pilih kategori kode arsip.</p></div>
+          <div class="field"><label for="recipient">Divisi/Penerima Tujuan</label>
+            <select class="select" id="recipient">
+              <option value="">Belum ditentukan</option>
+              ${divisions.map((d) => `<option value="${d.id}" ${d.id === doc.recipient_division_id ? 'selected' : ''}>${esc(d.name)} (${esc(d.code)})</option>`).join('')}
+            </select>
+            <p class="hint">Dicetak sebagai "Kepada" pada surat. Surat dimiliki oleh Divisi ${esc(user.division_name)}.</p></div>
+          <p class="field-error" id="content-error" hidden>Isi surat wajib diisi. Tuliskan isi surat pada lembar di sebelah kiri.</p>
         </div></div>
         <div class="panel"><h3>Ringkasan draf</h3><div class="body">
           <div class="kv"><div class="k">Status</div><div class="v">${statusPill(doc.status)}</div></div>
@@ -734,9 +746,40 @@ async function renderEditor(id) {
     $('#word-count').textContent = `${n} kata`;
   };
   countWords();
-  content.addEventListener('input', () => { countWords(); markDirty(); });
-  $('#title').addEventListener('input', (e) => { $('#paper-perihal').textContent = e.target.value || '—'; markDirty(); });
-  $('#category').addEventListener('change', () => { $('#paper-title').textContent = catName() || 'Surat'; markDirty(); });
+  // FR-09: empty Perihal, Kategori or Isi blocks saving and submitting; the fields are highlighted.
+  const plainText = () => content.innerText.replace(/\u00a0/g, ' ').trim();
+  const checks = {
+    title: () => !!$('#title').value.trim(),
+    category: () => !!Number($('#category').value),
+    content: () => !!plainText(),
+  };
+  const fieldEl = { title: () => $('#title'), category: () => $('#category'), content: () => content };
+  function markField(name, ok) {
+    fieldEl[name]().classList.toggle('is-invalid', !ok);
+    fieldEl[name]().setAttribute('aria-invalid', String(!ok));
+    $(`#${name}-error`).hidden = ok;
+  }
+  function validate() {
+    const failed = Object.keys(checks).filter((name) => !checks[name]());
+    Object.keys(checks).forEach((name) => markField(name, !failed.includes(name)));
+    if (failed.length) {
+      const labels = { title: 'Perihal', category: 'Kategori Kode Arsip', content: 'Isi surat' };
+      toast(`Lengkapi dulu: ${failed.map((f) => labels[f]).join(', ')}.`, 'error');
+      fieldEl[failed[0]]().focus();
+    }
+    return !failed.length;
+  }
+  // Clear a highlight as soon as the field is filled in.
+  const recheck = (name) => { if (!$(`#${name}-error`).hidden && checks[name]()) markField(name, true); };
+
+  content.addEventListener('input', () => { countWords(); markDirty(); recheck('content'); });
+  $('#title').addEventListener('input', (e) => { $('#paper-perihal').textContent = e.target.value || '—'; markDirty(); recheck('title'); });
+  $('#category').addEventListener('change', () => { $('#paper-title').textContent = catName() || 'Surat'; markDirty(); recheck('category'); });
+  $('#recipient').addEventListener('change', (e) => {
+    const d = divisions.find((x) => x.id === Number(e.target.value));
+    $('#paper-kepada').textContent = d ? `Divisi ${d.name}` : '—';
+    markDirty();
+  });
   $$('.toolbar button').forEach((b) => b.addEventListener('mousedown', (e) => {
     e.preventDefault(); // keep the caret in the paper
     content.focus();
@@ -745,11 +788,13 @@ async function renderEditor(id) {
   }));
 
   async function save() {
-    const title = $('#title').value.trim();
-    const categoryId = Number($('#category').value);
-    if (!title) { toast('Perihal wajib diisi.', 'error'); $('#title').focus(); return null; }
-    if (!categoryId) { toast('Pilih kategori kode arsip.', 'error'); $('#category').focus(); return null; }
-    const body = { title, category_id: categoryId, content: sanitize(content.innerHTML) };
+    if (!validate()) return null;
+    const body = {
+      title: $('#title').value.trim(),
+      category_id: Number($('#category').value),
+      recipient_division_id: Number($('#recipient').value) || null,
+      content: sanitize(content.innerHTML),
+    };
     const { data } = doc.id
       ? await api(`/api/documents/${doc.id}`, { method: 'PATCH', body })
       : await api('/api/documents', { method: 'POST', body });
