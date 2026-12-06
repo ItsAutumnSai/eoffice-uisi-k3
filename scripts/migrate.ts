@@ -1,18 +1,18 @@
 // Applies db/migrations/*.sql in order and records them in schema_migrations.
-//   node scripts/migrate.js          apply pending migrations
-//   node scripts/migrate.js --fresh  DROP ALL TABLES first (development/testing only)
+//   node scripts/migrate.ts          apply pending migrations
+//   node scripts/migrate.ts --fresh  DROP ALL TABLES first (development/testing only)
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import mysql from 'mysql2/promise';
-import { config } from '../src/config.js';
+import mysql, { type RowDataPacket } from 'mysql2/promise';
+import { config } from '../src/config.ts';
 
 const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../db/migrations');
 
-export async function migrate({ fresh = false, log = console.log } = {}) {
+export async function migrate({ fresh = false, log = console.log }: { fresh?: boolean; log?: (msg: string) => void } = {}): Promise<void> {
   const conn = await mysql.createConnection({ ...config.db, multipleStatements: true });
   try {
     if (fresh) {
-      const [tables] = await conn.query(
+      const [tables] = await conn.query<RowDataPacket[]>(
         `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ?`,
         [config.db.database],
       );
@@ -26,7 +26,7 @@ export async function migrate({ fresh = false, log = console.log } = {}) {
       name VARCHAR(255) NOT NULL PRIMARY KEY,
       applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`);
-    const [applied] = await conn.query('SELECT name FROM schema_migrations');
+    const [applied] = await conn.query<RowDataPacket[]>('SELECT name FROM schema_migrations');
     const done = new Set(applied.map((r) => r.name));
 
     const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();

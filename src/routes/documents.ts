@@ -1,22 +1,23 @@
-import { Router } from 'express';
-import { HttpError, notFound } from '../errors.js';
-import * as documents from '../services/documents.js';
-import * as korin from '../services/korin.js';
-import { requireApprover } from '../rbac.js';
+import { Router, type Request, type RequestHandler } from 'express';
+import { HttpError, notFound } from '../errors.ts';
+import * as documents from '../services/documents.ts';
+import * as korin from '../services/korin.ts';
+import { requireApprover } from '../rbac.ts';
+import { DOCUMENT_STATUSES, type DocumentStatus } from '../types.ts';
 
-const STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED'];
+type Body = Record<string, unknown> | undefined;
 
-function badRequest(message) {
+function badRequest(message: string) {
   return new HttpError(400, message);
 }
 
-function documentId(req) {
+function documentId(req: Request): number {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw notFound();
   return id;
 }
 
-function optionalString(body, key, { required = false, max } = {}) {
+function optionalString(body: Body, key: string, { required = false, max }: { required?: boolean; max?: number } = {}): string | undefined {
   const value = body?.[key];
   if (value === undefined || value === null) {
     if (required) throw badRequest(`${key} wajib diisi`);
@@ -27,18 +28,18 @@ function optionalString(body, key, { required = false, max } = {}) {
   return value;
 }
 
-function optionalId(body, key, { required = false } = {}) {
+function optionalId(body: Body, key: string, { required = false } = {}): number | undefined {
   const value = body?.[key];
   if (value === undefined || value === null) {
     if (required) throw badRequest(`${key} wajib diisi`);
     return undefined;
   }
-  if (!Number.isSafeInteger(value) || value <= 0) throw badRequest(`${key} tidak valid`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw badRequest(`${key} tidak valid`);
   return value;
 }
 
 // recipient_division_id: a positive id, null to clear it, or absent to leave it unchanged.
-function recipientDivision(body) {
+function recipientDivision(body: Body): number | null | undefined {
   if (!body || !('recipient_division_id' in body)) return undefined;
   if (body.recipient_division_id === null) return null;
   return optionalId(body, 'recipient_division_id');
@@ -47,8 +48,8 @@ function recipientDivision(body) {
 export const documentsRouter = Router();
 
 documentsRouter.get('/', async (req, res) => {
-  const { status } = req.query;
-  if (status !== undefined && !STATUSES.includes(status)) throw badRequest('status tidak valid');
+  const status = req.query.status as DocumentStatus | undefined;
+  if (status !== undefined && !DOCUMENT_STATUSES.includes(status)) throw badRequest('status tidak valid');
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   res.json({ data: await documents.listDocuments(req.user, { status, limit, offset }) });
@@ -56,9 +57,9 @@ documentsRouter.get('/', async (req, res) => {
 
 documentsRouter.post('/', async (req, res) => {
   const doc = await documents.createDocument(req.user, {
-    title: optionalString(req.body, 'title', { required: true, max: 255 }),
+    title: optionalString(req.body, 'title', { required: true, max: 255 })!,
     content: optionalString(req.body, 'content'),
-    categoryId: optionalId(req.body, 'category_id', { required: true }),
+    categoryId: optionalId(req.body, 'category_id', { required: true })!,
     recipientDivisionId: recipientDivision(req.body) ?? null,
   });
   res.status(201).json({ data: doc });
@@ -69,7 +70,7 @@ documentsRouter.get('/:id', async (req, res) => {
 });
 
 // FR-07: /history is the name used in the backlog; /logs is kept for existing clients.
-const history = async (req, res) => {
+const history: RequestHandler = async (req, res) => {
   res.json({ data: await documents.listDocumentLogs(req.user, documentId(req)) });
 };
 documentsRouter.get('/:id/history', history);
@@ -88,11 +89,11 @@ documentsRouter.patch('/:id', async (req, res) => {
 // FR-11: KORIN. division_id is the receiving division; note is the disposition note.
 documentsRouter.post('/:id/korin', async (req, res) => {
   const divisionId = req.body?.division_id;
-  if (divisionId !== undefined && divisionId !== null && divisionId !== '' && (!Number.isSafeInteger(divisionId) || divisionId <= 0)) {
+  if (divisionId !== undefined && divisionId !== null && divisionId !== '' && (typeof divisionId !== 'number' || !Number.isSafeInteger(divisionId) || divisionId <= 0)) {
     throw badRequest('division_id tidak valid');
   }
   const data = await korin.sendKorin(req.user, documentId(req), {
-    divisionId: divisionId || null,
+    divisionId: (divisionId as number) || null,
     note: optionalString(req.body, 'note', { max: 2000 })?.trim() || null,
   });
   res.status(201).json({ data });
@@ -112,12 +113,12 @@ documentsRouter.post('/:id/submit', async (req, res) => {
 });
 
 documentsRouter.post('/:id/request-revision', requireApprover, async (req, res) => {
-  const note = optionalString(req.body, 'note', { required: true });
+  const note = optionalString(req.body, 'note', { required: true })!;
   res.json({ data: await documents.requestRevision(req.user, documentId(req), { note }) });
 });
 
 documentsRouter.post('/:id/reject', requireApprover, async (req, res) => {
-  const note = optionalString(req.body, 'note', { required: true });
+  const note = optionalString(req.body, 'note', { required: true })!;
   res.json({ data: await documents.rejectDocument(req.user, documentId(req), { note }) });
 });
 

@@ -1,8 +1,8 @@
 // Dummy reference data for development: divisions, users and the archive-code catalog.
 // Every dummy user has the password "password123".
 import bcrypt from 'bcryptjs';
-import mysql from 'mysql2/promise';
-import { config } from '../src/config.js';
+import mysql, { type RowDataPacket } from 'mysql2/promise';
+import { config } from '../src/config.ts';
 
 export const DUMMY_PASSWORD = 'password123';
 
@@ -22,7 +22,7 @@ const categories = [
   { name: 'Memo Internal', archive_code: null },
 ];
 
-export async function seed({ log = console.log } = {}) {
+export async function seed({ log = console.log }: { log?: (msg: string) => void } = {}): Promise<void> {
   const conn = await mysql.createConnection(config.db);
   try {
     const hash = await bcrypt.hash(DUMMY_PASSWORD, 10);
@@ -31,7 +31,7 @@ export async function seed({ log = console.log } = {}) {
         `INSERT INTO divisions (code, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)`,
         [d.code, d.name],
       );
-      const [[{ id }]] = await conn.query('SELECT id FROM divisions WHERE code = ?', [d.code]);
+      const [[{ id }]] = await conn.query<RowDataPacket[]>('SELECT id FROM divisions WHERE code = ?', [d.code]);
       const slug = d.code.toLowerCase();
       for (const [role, label] of [['HEAD', 'Kepala'], ['STAFF', 'Staf'], ['STAFF', 'Staf 2']]) {
         const email = `${slug}.${label.toLowerCase().replace(' ', '')}@uisi.test`;

@@ -2,25 +2,26 @@
 // Admin rights themselves are never granted here: only `npm run admin:grant` on the server can.
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { Router } from 'express';
-import { requireAdmin } from '../auth.js';
-import { pool } from '../db.js';
-import { HttpError, conflict, notFound } from '../errors.js';
+import { Router, type Request } from 'express';
+import { requireAdmin } from '../auth.ts';
+import { pool, type ResultSetHeader, type RowDataPacket } from '../db.ts';
+import { HttpError, conflict, errno, notFound } from '../errors.ts';
+import { ROLES, type Role } from '../types.ts';
 
-const ROLES = ['STAFF', 'HEAD', 'STUDENT_AFFAIRS_HEAD'];
+type Body = Record<string, unknown> | undefined;
 const MIN_PASSWORD = 8;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_RE = /^[A-Z0-9]{1,10}$/;
 
-const badRequest = (message) => new HttpError(400, message);
+const badRequest = (message: string) => new HttpError(400, message);
 
-function idParam(req) {
+function idParam(req: Request): number {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw notFound('Data tidak ditemukan');
   return id;
 }
 
-function text(body, key, label, { required = false, max }) {
+function text(body: Body, key: string, label: string, { required = false, max }: { required?: boolean; max: number }): string | undefined {
   const value = body?.[key];
   if (value === undefined || value === null) {
     if (required) throw badRequest(`${label} wajib diisi`);
@@ -33,14 +34,14 @@ function text(body, key, label, { required = false, max }) {
   return trimmed;
 }
 
-function bool(body, key, label) {
+function bool(body: Body, key: string, label: string): boolean | undefined {
   const value = body?.[key];
   if (value === undefined) return undefined;
   if (typeof value !== 'boolean') throw badRequest(`${label} tidak valid`);
   return value;
 }
 
-function divisionCode(body, required) {
+function divisionCode(body: Body, required: boolean): string | undefined {
   const code = text(body, 'code', 'Kode divisi', { required, max: 10 })?.toUpperCase();
   if (code !== undefined && !CODE_RE.test(code)) {
     throw badRequest('Kode divisi hanya boleh huruf dan angka, maksimal 10 karakter');
@@ -48,34 +49,34 @@ function divisionCode(body, required) {
   return code;
 }
 
-function email(body, required) {
+function email(body: Body, required: boolean): string | undefined {
   const value = text(body, 'email', 'Email', { required, max: 190 })?.toLowerCase();
   if (value !== undefined && !EMAIL_RE.test(value)) throw badRequest('Format email tidak valid');
   return value;
 }
 
-function role(body) {
-  const value = body?.role;
+function role(body: Body): Role | undefined {
+  const value = body?.role as Role | undefined;
   if (value === undefined) return undefined;
   if (!ROLES.includes(value)) throw badRequest(`Peran harus salah satu dari: ${ROLES.join(', ')}`);
   return value;
 }
 
-async function divisionId(body, required) {
+async function divisionId(body: Body, required: boolean): Promise<number | undefined> {
   const value = body?.division_id;
   if (value === undefined || value === null) {
     if (required) throw badRequest('Divisi wajib dipilih');
     return undefined;
   }
-  if (!Number.isSafeInteger(value) || value <= 0) throw badRequest('Divisi tidak valid');
-  const [[row]] = await pool.query('SELECT id FROM divisions WHERE id = ?', [value]);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw badRequest('Divisi tidak valid');
+  const [[row]] = await pool.query<RowDataPacket[]>('SELECT id FROM divisions WHERE id = ?', [value]);
   if (!row) throw badRequest('Divisi tidak ditemukan');
   return value;
 }
 
 // Optional admin-chosen password; without one a random temporary password is generated
 // and returned once, so the admin can pass it on.
-function passwordOrGenerated(body) {
+function passwordOrGenerated(body: Body): { password: string; generated: boolean } {
   const value = body?.password;
   if (value === undefined || value === null || value === '') {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -89,18 +90,18 @@ function passwordOrGenerated(body) {
   return { password: value, generated: false };
 }
 
-function rejectAdminFlag(body) {
+function rejectAdminFlag(body: Body): void {
   if (body?.is_admin !== undefined) {
     throw new HttpError(403, 'Hak admin tidak dapat diberikan atau dicabut dari halaman admin');
   }
 }
 
-function duplicate(err, message) {
-  if (err.errno === 1062) throw conflict(message);
+function duplicate(err: unknown, message: string): never {
+  if (errno(err) === 1062) throw conflict(message);
   throw err;
 }
 
-function setClause(fields) {
+function setClause(fields: Record<string, unknown>): { sql: string; values: unknown[] } {
   const entries = Object.entries(fields).filter(([, v]) => v !== undefined);
   if (!entries.length) throw badRequest('Tidak ada perubahan');
   return { sql: entries.map(([k]) => `${k} = ?`).join(', '), values: entries.map(([, v]) => v) };
@@ -116,19 +117,19 @@ const USER_SELECT = `
          u.division_id, d.code AS division_code, d.name AS division_name, u.created_at
   FROM users u JOIN divisions d ON d.id = u.division_id`;
 
-const bools = (row, ...keys) => {
+const bools = (row: RowDataPacket, ...keys: string[]) => {
   for (const k of keys) row[k] = Boolean(row[k]);
   return row;
 };
 
-async function getDivision(id) {
-  const [[row]] = await pool.query(`${DIVISION_SELECT} WHERE d.id = ? GROUP BY d.id`, [id]);
+async function getDivision(id: number) {
+  const [[row]] = await pool.query<RowDataPacket[]>(`${DIVISION_SELECT} WHERE d.id = ? GROUP BY d.id`, [id]);
   if (!row) throw notFound('Divisi tidak ditemukan');
   return bools(row, 'is_active');
 }
 
-async function getUser(id) {
-  const [[row]] = await pool.query(`${USER_SELECT} WHERE u.id = ?`, [id]);
+async function getUser(id: number) {
+  const [[row]] = await pool.query<RowDataPacket[]>(`${USER_SELECT} WHERE u.id = ?`, [id]);
   if (!row) throw notFound('Pengguna tidak ditemukan');
   return bools(row, 'is_admin', 'is_active');
 }
@@ -138,7 +139,7 @@ adminRouter.use(requireAdmin);
 
 // ---------- Divisions ----------
 adminRouter.get('/divisions', async (_req, res) => {
-  const [rows] = await pool.query(`${DIVISION_SELECT} GROUP BY d.id ORDER BY d.name`);
+  const [rows] = await pool.query<RowDataPacket[]>(`${DIVISION_SELECT} GROUP BY d.id ORDER BY d.name`);
   res.json({ data: rows.map((r) => bools(r, 'is_active')) });
 });
 
@@ -146,7 +147,7 @@ adminRouter.post('/divisions', async (req, res) => {
   const code = divisionCode(req.body, true);
   const name = text(req.body, 'name', 'Nama divisi', { required: true, max: 150 });
   const [result] = await pool
-    .query('INSERT INTO divisions (code, name) VALUES (?, ?)', [code, name])
+    .query<ResultSetHeader>('INSERT INTO divisions (code, name) VALUES (?, ?)', [code, name])
     .catch((err) => duplicate(err, `Kode divisi ${code} sudah dipakai`));
   res.status(201).json({ data: await getDivision(result.insertId) });
 });
@@ -172,7 +173,7 @@ adminRouter.patch('/divisions/:id', async (req, res) => {
 
 // ---------- Users ----------
 adminRouter.get('/users', async (_req, res) => {
-  const [rows] = await pool.query(`${USER_SELECT} ORDER BY d.name, FIELD(u.role, 'HEAD', 'STUDENT_AFFAIRS_HEAD', 'STAFF'), u.name`);
+  const [rows] = await pool.query<RowDataPacket[]>(`${USER_SELECT} ORDER BY d.name, FIELD(u.role, 'HEAD', 'STUDENT_AFFAIRS_HEAD', 'STAFF'), u.name`);
   res.json({ data: rows.map((r) => bools(r, 'is_admin', 'is_active')) });
 });
 
@@ -185,7 +186,7 @@ adminRouter.post('/users', async (req, res) => {
   const { password, generated } = passwordOrGenerated(req.body);
   const hash = await bcrypt.hash(password, 10);
   const [result] = await pool
-    .query(
+    .query<ResultSetHeader>(
       `INSERT INTO users (division_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`,
       [division, name, userEmail, hash, userRole],
     )
@@ -230,7 +231,7 @@ adminRouter.delete('/users/:id', async (req, res) => {
   try {
     await pool.query('DELETE FROM users WHERE id = ?', [id]);
   } catch (err) {
-    if (err.errno === 1451) {
+    if (errno(err) === 1451) {
       throw conflict('Pengguna ini sudah memiliki dokumen atau riwayat, sehingga tidak dapat dihapus. Nonaktifkan akunnya sebagai gantinya.');
     }
     throw err;

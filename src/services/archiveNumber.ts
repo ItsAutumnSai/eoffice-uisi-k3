@@ -10,9 +10,20 @@
 // and the category code is added when the number is written on the document.
 // A number released by a reject/cancel goes back to the pool and the lowest
 // available one is reused first, within the same division and month.
-import { config } from '../config.js';
+import { config } from '../config.ts';
+import type { Db, ResultSetHeader, RowDataPacket } from '../db.ts';
 
-export function numberingPeriod(date = new Date(), timeZone = config.timeZone) {
+export interface Period {
+  year: number;
+  month: number;
+}
+
+export interface NumberSlot extends Period {
+  id: number;
+  seq: number;
+}
+
+export function numberingPeriod(date = new Date(), timeZone = config.timeZone): Period {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' })
       .formatToParts(date)
@@ -21,16 +32,18 @@ export function numberingPeriod(date = new Date(), timeZone = config.timeZone) {
   return { year: Number(parts.year), month: Number(parts.month) };
 }
 
-const pad = (n, width) => String(n).padStart(width, '0');
-const period = (year, month) => `${pad(month, 2)}.${pad(year % 100, 2)}`;
+const pad = (n: number, width: number) => String(n).padStart(width, '0');
+const period = (year: number, month: number) => `${pad(month, 2)}.${pad(year % 100, 2)}`;
 
 /** The division-level slot kept in letter_numbers.number, e.g. 005/KI/12.26. */
-export function formatBaseNumber({ seq, divisionCode, year, month }) {
+export function formatBaseNumber({ seq, divisionCode, year, month }: { seq: number; divisionCode: string } & Period): string {
   return `${pad(seq, 3)}/${divisionCode}/${period(year, month)}`;
 }
 
 /** The number written on the letter, e.g. 005/KI/UND/12.26 or 005/KI/UND/12.26/REV.1. */
-export function formatLetterNumber({ seq, divisionCode, archiveCode, year, month, revisionNo = 0 }) {
+export function formatLetterNumber({
+  seq, divisionCode, archiveCode, year, month, revisionNo = 0,
+}: { seq: number; divisionCode: string; archiveCode: string; revisionNo?: number } & Period): string {
   const number = `${pad(seq, 3)}/${divisionCode}/${archiveCode}/${period(year, month)}`;
   return revisionNo > 0 ? `${number}/REV.${revisionNo}` : number;
 }
@@ -40,7 +53,10 @@ export function formatLetterNumber({ seq, divisionCode, archiveCode, year, month
  * The FOR UPDATE lock on the division's number_sequences row queues concurrent
  * submissions, so each gets a distinct number.
  */
-export async function allocateNumber(conn, { divisionId, divisionCode, now = new Date() }) {
+export async function allocateNumber(
+  conn: Db,
+  { divisionId, divisionCode, now = new Date() }: { divisionId: number; divisionCode: string; now?: Date },
+): Promise<NumberSlot> {
   const { year, month } = numberingPeriod(now);
 
   await conn.query(
@@ -49,14 +65,14 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
      ON DUPLICATE KEY UPDATE id = id`,
     [divisionId, year, month],
   );
-  const [[sequence]] = await conn.query(
+  const [[sequence]] = await conn.query<RowDataPacket[]>(
     `SELECT id, last_seq FROM number_sequences
      WHERE division_id = ? AND period_year = ? AND period_month = ?
      FOR UPDATE`,
     [divisionId, year, month],
   );
 
-  const [[recycled]] = await conn.query(
+  const [[recycled]] = await conn.query<RowDataPacket[]>(
     `SELECT id, seq FROM letter_numbers
      WHERE division_id = ? AND period_year = ? AND period_month = ? AND status = 'AVAILABLE'
      ORDER BY seq
@@ -72,7 +88,7 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
   // FR-02: never hand out a sequence that already exists. last_seq is the counter, but if it
   // ever falls behind the issued numbers (manual edit, restore), continue after the highest
   // issued one instead of colliding with it. Safe because every insert holds the lock above.
-  const [[{ maxSeq }]] = await conn.query(
+  const [[{ maxSeq }]] = await conn.query<RowDataPacket[]>(
     `SELECT COALESCE(MAX(seq), 0) AS maxSeq FROM letter_numbers
      WHERE division_id = ? AND period_year = ? AND period_month = ?`,
     [divisionId, year, month],
@@ -80,7 +96,7 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
   const seq = Math.max(sequence.last_seq, maxSeq) + 1;
   const number = formatBaseNumber({ seq, divisionCode, year, month });
   await conn.query(`UPDATE number_sequences SET last_seq = ? WHERE id = ?`, [seq, sequence.id]);
-  const [inserted] = await conn.query(
+  const [inserted] = await conn.query<ResultSetHeader>(
     `INSERT INTO letter_numbers (division_id, period_year, period_month, seq, number, status)
      VALUES (?, ?, ?, ?, ?, 'RESERVED')`,
     [divisionId, year, month, seq, number],
@@ -89,7 +105,7 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
 }
 
 /** Puts a reserved number back into the pool (reject / cancel before signing). */
-export async function releaseNumber(conn, letterNumberId) {
+export async function releaseNumber(conn: Db, letterNumberId: number): Promise<void> {
   await conn.query(
     `UPDATE letter_numbers SET status = 'AVAILABLE' WHERE id = ? AND status = 'RESERVED'`,
     [letterNumberId],
@@ -97,6 +113,6 @@ export async function releaseNumber(conn, letterNumberId) {
 }
 
 /** Marks a number as final; it is never recycled after this. */
-export async function markNumberUsed(conn, letterNumberId) {
+export async function markNumberUsed(conn: Db, letterNumberId: number): Promise<void> {
   await conn.query(`UPDATE letter_numbers SET status = 'USED' WHERE id = ?`, [letterNumberId]);
 }

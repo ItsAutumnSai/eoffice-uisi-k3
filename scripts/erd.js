@@ -6,7 +6,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { instance } from '@viz-js/viz';
 import mysql from 'mysql2/promise';
-import { config } from '../src/config.js';
+import { config } from '../src/config.ts';
 
 const OUT_DIR = path.resolve(import.meta.dirname, '../docs');
 const HIDDEN_TABLES = new Set(['schema_migrations']);

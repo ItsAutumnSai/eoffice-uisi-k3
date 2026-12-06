@@ -1,15 +1,16 @@
 {
   "name": "eoffice-uisi-k3",
   "version": "1.0.0",
-  "description": "E-Office UISI K3 backend",
+  "description": "E-Office UISI",
   "scripts": {
-    "test": "node --env-file=.env --test --test-concurrency=1 test/",
-    "start": "node --env-file=.env src/server.js",
-    "dev": "node --env-file=.env --watch src/server.js",
-    "db:migrate": "node --env-file=.env scripts/migrate.js",
-    "db:fresh": "node --env-file=.env scripts/migrate.js --fresh && node --env-file=.env scripts/seed.js",
-    "db:seed": "node --env-file=.env scripts/seed.js",
-    "admin:grant": "node --env-file=.env scripts/make-admin.js",
+    "test": "node --env-file=.env --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "node --env-file=.env src/server.ts",
+    "dev": "node --env-file=.env --watch src/server.ts",
+    "db:migrate": "node --env-file=.env scripts/migrate.ts",
+    "db:fresh": "node --env-file=.env scripts/migrate.ts --fresh && node --env-file=.env scripts/seed.ts",
+    "db:seed": "node --env-file=.env scripts/seed.ts",
+    "admin:grant": "node --env-file=.env scripts/make-admin.ts",
     "erd": "node --env-file=.env scripts/erd.js"
   },
   "repository": {
@@ -31,6 +32,13 @@
     "mysql2": "^3.24.6"
   },
   "devDependencies": {
-    "@viz-js/viz": "^3.31.0"
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^24.19.4",
+    "@viz-js/viz": "^3.31.0",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

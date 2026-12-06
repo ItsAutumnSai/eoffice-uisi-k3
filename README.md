@@ -1,6 +1,8 @@
 # eoffice-uisi-k3
 
-E-Office web app (Node.js + Express + MySQL 8) with a no-build frontend in `public/`.
+E-Office web app (Node.js + TypeScript + Express + MySQL 8) with a no-build frontend in `public/`.
+The backend runs its `.ts` files directly on Node 24+ (type stripping), so there is no compile step; `npm run typecheck` runs `tsc`.
+Target architecture: [docs/architecture.html](docs/architecture.html).
 Implemented so far: **FR-10** division workspaces and **FR-05** archive numbering (including the FR-02 transaction lock).
 
 ![ERD](docs/erd.png)
@@ -29,7 +31,7 @@ To make an existing account an admin (e.g. the first real admin): `npm run admin
 - **Login** (`#/login`): email + password against `POST /api/auth/login`. "Ingat saya" keeps the token in `localStorage`, otherwise `sessionStorage`. The Google button signs in with Google when it is configured (see below).
 - **Beranda** (`#/`): HEAD sees the approval queue (submitted documents of their division), STAFF sees their own letters and drafts.
 - **Dokumen Divisi** (`#/dokumen`): the whole division workspace (FR-10), filterable by status.
-- **Approval rights** (FR-06): approve, reject and request-revision go through the `requireApprover` middleware (`src/rbac.js`). Only a Kepala Divisi (`HEAD`) of the letter's own division may use them; anyone else gets 403 `Wewenang ditolak: Hanya Kepala Divisi yang dapat menyetujui surat`, and the buttons are only shown to that head. The role is read from the database on every request, so changes apply immediately.
+- **Approval rights** (FR-06): approve, reject and request-revision go through the `requireApprover` middleware (`src/rbac.ts`). Only a Kepala Divisi (`HEAD`) of the letter's own division may use them; anyone else gets 403 `Wewenang ditolak: Hanya Kepala Divisi yang dapat menyetujui surat`, and the buttons are only shown to that head. The role is read from the database on every request, so changes apply immediately.
 - **Detail / review** (`#/dokumen/:id`): letter preview, a vertical status timeline (FR-07, `GET /api/documents/:id/history`: status, date and time, actor with role, notes; the latest step is green when approved, yellow while waiting, red when rejected, and a rejection shows the reason and the released number), and approve / request revision / reject (HEAD) or submit / cancel (author).
 - **Admin** (`#/admin`, `#/admin/divisi`, admins only): list users (filter by division and role, search by name or email), add and edit them (division, role, active), reset passwords, and add or edit divisions and their archive code. Leaving the password empty generates a temporary one that is shown once. Users without documents or history can be deleted permanently; users with history can only be deactivated, so the audit trail stays intact. Admins cannot deactivate or delete themselves, delete other admins, or deactivate their own division. Admin rights cannot be granted or revoked from the page or API; only `npm run admin:grant` on the server can. Roles: `STAFF` (Staf), `HEAD` (Kepala Divisi), `STUDENT_AFFAIRS_HEAD` (Kepala Kemahasiswaan; its permissions come in a later FR, until then it has no approval rights). API: `/api/admin/users` (GET, POST, PATCH and DELETE `/:id`), `/api/admin/users/:id/reset-password`, `/api/admin/divisions` (GET, POST, PATCH `/:id`).
 - **KORIN** (FR-11): an approved letter can be sent to another division from its detail page (`POST /api/documents/:id/korin` with `division_id` and an optional disposition `note`). It appears in that division's **Kotak Masuk KORIN** (`#/korin`, `GET /api/korin/inbox`) with an unread badge, and the receiving division can open the letter and its history. Drafts, letters waiting for approval and rejected letters cannot be sent.
@@ -49,7 +51,7 @@ Flow: `GET /api/auth/google` redirects to Google with a one-time `state` cookie.
 git pull
 cp .env.example .env      # first time: set DB_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET, WEB_CONCURRENCY=0
 docker compose up -d --build
-docker compose run --rm app node scripts/seed.js   # optional dummy data
+docker compose run --rm app node scripts/seed.ts   # optional dummy data
 ```
 
 The app is published on `APP_PORT` (default 3000). Compose starts MySQL, applies migrations once, then starts the app. `GET /healthz` checks the app and its database connection.

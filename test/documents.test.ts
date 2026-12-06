@@ -2,55 +2,56 @@
 // when DB_NAME ends in "_test" or ALLOW_DB_RESET=1 is set.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { config } from '../src/config.js';
+import type { Server } from 'node:http';
+import { config } from '../src/config.ts';
+import { listen, type ApiResult, type Json, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
 describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET=1' }, () => {
-  let server;
-  let base;
-  let pool;
-  let documents;
-  const tokens = {};
-  const categories = {};
+  let server: Server;
+  let base: string;
+  let pool: TestPool;
+  let documents: typeof import('../src/services/documents.ts');
+  const tokens: Record<string, Json> = {};
+  const categories: Record<string, number> = {};
 
-  async function api(who, method, path, body) {
+  async function api(who: string | null, method: string, path: string, body?: unknown): Promise<ApiResult> {
     const res = await fetch(`${base}${path}`, {
       method,
       headers: { 'content-type': 'application/json', ...(who && { authorization: `Bearer ${tokens[who]}` }) },
-      body: body && JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() };
   }
 
-  async function draft(who, title = 'Surat', category = 'Surat Undangan') {
+  async function draft(who: string, title = 'Surat', category = 'Surat Undangan') {
     const res = await api(who, 'POST', '/api/documents', { title, content: '<p>isi</p>', category_id: categories[category] });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return res.body.data;
   }
 
-  const submit = (who, id) => api(who, 'POST', `/api/documents/${id}/submit`);
+  const submit = (who: string, id: number) => api(who, 'POST', `/api/documents/${id}/submit`);
 
   // Expected letter number for this month, e.g. number('KI', 'UND', 5) -> "005/KI/UND/12.26".
-  async function letterNumber(divisionCode, archiveCode, seq) {
-    const { numberingPeriod, formatLetterNumber } = await import('../src/services/archiveNumber.js');
+  async function letterNumber(divisionCode: string, archiveCode: string, seq: number) {
+    const { numberingPeriod, formatLetterNumber } = await import('../src/services/archiveNumber.ts');
     return formatLetterNumber({ seq, divisionCode, archiveCode, ...numberingPeriod() });
   }
 
   before(async () => {
-    const { migrate } = await import('../scripts/migrate.js');
-    const { seed, DUMMY_PASSWORD } = await import('../scripts/seed.js');
+    const { migrate } = await import('../scripts/migrate.ts');
+    const { seed, DUMMY_PASSWORD } = await import('../scripts/seed.ts');
     await migrate({ fresh: true, log: () => {} });
     await seed({ log: () => {} });
 
-    ({ pool } = await import('../src/db.js'));
-    documents = await import('../src/services/documents.js');
-    const { createApp } = await import('../src/app.js');
+    pool = (await import('../src/db.ts')).pool as unknown as TestPool;
+    documents = await import('../src/services/documents.ts');
+    const { createApp } = await import('../src/app.ts');
     server = createApp().listen(0);
-    await new Promise((r) => server.once('listening', r));
-    base = `http://127.0.0.1:${server.address().port}`;
+    base = await listen(server);
 
-    const users = {
+    const users: Record<string, Json> = {
       kiHead: 'ki.kepala@uisi.test', kiStaff: 'ki.staf@uisi.test', kiStaff2: 'ki.staf2@uisi.test',
       keuHead: 'keu.kepala@uisi.test', keuStaff: 'keu.staf@uisi.test',
     };
@@ -93,8 +94,8 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
       const kiList = (await api('kiHead', 'GET', '/api/documents')).body.data;
       assert.ok(kiList.length > 0);
-      assert.ok(kiList.every((d) => d.division_code === 'KI'));
-      assert.ok(!kiList.some((d) => d.id === keu.id));
+      assert.ok(kiList.every((d: Json) => d.division_code === 'KI'));
+      assert.ok(!kiList.some((d: Json) => d.id === keu.id));
     });
 
     test('opening another division document by ID returns 403; a missing one 404', async () => {
@@ -116,7 +117,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       ]);
       assert.equal((await api('kiStaff', 'GET', `/api/documents/${keu.id}`)).status, 200);
       const kiList = (await api('kiStaff', 'GET', '/api/documents')).body.data;
-      assert.ok(!kiList.some((d) => d.id === keu.id), 'shared docs are not part of the workspace list');
+      assert.ok(!kiList.some((d: Json) => d.id === keu.id), 'shared docs are not part of the workspace list');
     });
 
     test('drafts are private to their author inside the division', async () => {
@@ -130,7 +131,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     test('lists active divisions for the recipient field', async () => {
       const res = await api('kiStaff', 'GET', '/api/divisions');
       assert.equal(res.status, 200);
-      assert.deepEqual(res.body.data.map((d) => d.code).sort(), ['KEU', 'KI', 'SDM']);
+      assert.deepEqual(res.body.data.map((d: Json) => d.code).sort(), ['KEU', 'KI', 'SDM']);
     });
 
     test('a draft stores the recipient division without a number', async () => {
@@ -171,15 +172,15 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       const res = await api('kiStaff', 'GET', `/api/documents/${d.id}/history`);
       assert.equal(res.status, 200);
       const steps = res.body.data;
-      assert.deepEqual(steps.map((l) => l.action_type), ['CREATE', 'SUBMIT', 'REJECT']);
-      assert.deepEqual(steps.map((l) => l.status_to), ['DRAFT', 'SUBMITTED', 'REJECTED']);
+      assert.deepEqual(steps.map((l: Json) => l.action_type), ['CREATE', 'SUBMIT', 'REJECT']);
+      assert.deepEqual(steps.map((l: Json) => l.status_to), ['DRAFT', 'SUBMITTED', 'REJECTED']);
       const reject = steps[2];
       assert.equal(reject.user_role, 'HEAD');
       assert.equal(reject.user_division_name, 'Kantor Internasional');
       assert.equal(reject.note, 'Lampiran belum ada');
       assert.equal(reject.archive_number, number, 'the released number is kept in the log');
       assert.equal(steps[0].user_role, 'STAFF');
-      assert.ok(steps.every((l) => l.created_at && l.user_name));
+      assert.ok(steps.every((l: Json) => l.created_at && l.user_name));
 
       assert.deepEqual((await api('kiStaff', 'GET', `/api/documents/${d.id}/logs`)).body, res.body, '/logs stays as an alias');
       // Resubmitting takes the released number back, leaving the pool as other tests expect.
@@ -201,7 +202,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
         await pool.query(`CREATE TRIGGER tg_fail_submit_log BEFORE INSERT ON document_logs FOR EACH ROW
           BEGIN IF NEW.action_type = 'SUBMIT' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'log gagal'; END IF; END`);
       } catch (err) {
-        t.skip(`cannot create a trigger here: ${err.message}`);
+        t.skip(`cannot create a trigger here: ${(err as Error).message}`);
         return;
       }
       try {
@@ -220,7 +221,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
   });
 
   describe('FR-11 KORIN', () => {
-    const divisionId = async (code) => (await pool.query('SELECT id FROM divisions WHERE code = ?', [code]))[0][0].id;
+    const divisionId = async (code: string) => (await pool.query('SELECT id FROM divisions WHERE code = ?', [code]))[0][0].id;
     async function approved(title = 'KORIN') {
       const d = await draft('kiStaff', title);
       await submit('kiStaff', d.id);
@@ -240,7 +241,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.equal(res.body.data[0].sender_division_name, 'Kantor Internasional');
 
       const inbox = (await api('keuStaff', 'GET', '/api/korin/inbox')).body;
-      const item = inbox.data.find((r) => r.id === doc.id);
+      const item = inbox.data.find((r: Json) => r.id === doc.id);
       assert.ok(item, 'letter is in the KEU inbox');
       assert.equal(item.note, 'Mohon ditindaklanjuti');
       assert.equal(item.sender_division_code, 'KI');
@@ -255,11 +256,11 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
       await api('keuStaff', 'POST', `/api/documents/${doc.id}/korin/read`);
       const after = (await api('keuStaff', 'GET', '/api/korin/inbox')).body;
-      assert.ok(after.data.find((r) => r.id === doc.id).read_at);
+      assert.ok(after.data.find((r: Json) => r.id === doc.id).read_at);
       assert.equal(after.unread, inbox.unread - 1);
 
       // Not in the sender's own inbox, and other divisions still get 403.
-      assert.ok(!(await api('kiStaff', 'GET', '/api/korin/inbox')).body.data.some((r) => r.id === doc.id));
+      assert.ok(!(await api('kiStaff', 'GET', '/api/korin/inbox')).body.data.some((r: Json) => r.id === doc.id));
     });
 
     test('no target division gives the required message', async () => {
@@ -291,15 +292,15 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.equal((await api('keuStaff', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') })).status, 403);
       const sdm = await api('kiHead', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') });
       assert.equal(sdm.status, 201, 'the head can send it too');
-      assert.deepEqual(sdm.body.data.map((r) => r.division_code), ['KEU', 'SDM']);
+      assert.deepEqual(sdm.body.data.map((r: Json) => r.division_code), ['KEU', 'SDM']);
     });
   });
 
   describe('FR-02 duplicate numbers', () => {
     const ki = () => tokens.users.kiStaff;
     const head = () => tokens.users.kiHead;
-    const submitAt = async (now, title = 'FR-02') => documents.submitDocument(ki(), (await draft('kiStaff', title)).id, { now });
-    const countNumbers = async (year, month) =>
+    const submitAt = async (now: Date, title = 'FR-02') => documents.submitDocument(ki(), (await draft('kiStaff', title)).id, { now });
+    const countNumbers = async (year: number, month: number) =>
       (await pool.query('SELECT COUNT(*) AS n FROM letter_numbers WHERE period_year = ? AND period_month = ?', [year, month]))[0][0].n;
 
     test('the database itself refuses a duplicate number', async () => {
@@ -328,7 +329,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       await pool.query('UPDATE documents SET archive_number = ? WHERE id = ?', ['001/KI/UND/06.33', holder.id]);
 
       const d = await draft('kiStaff', 'Bentrok');
-      await assert.rejects(documents.submitDocument(ki(), d.id, { now: june }), (err) => {
+      await assert.rejects(documents.submitDocument(ki(), d.id, { now: june }), (err: Json) => {
         assert.equal(err.status, 409);
         assert.equal(err.message, documents.DUPLICATE_NUMBER);
         return true;
@@ -347,11 +348,11 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       const drafts = await Promise.all(Array.from({ length: 5 }, (_, i) => draft(i % 2 ? 'kiStaff2' : 'kiStaff', `Bersamaan ${i}`)));
       const users = { kiStaff: tokens.users.kiStaff, kiStaff2: tokens.users.kiStaff2 };
       const results = await Promise.all(drafts.map((d, i) => documents.submitDocument(users[i % 2 ? 'kiStaff2' : 'kiStaff'], d.id, { now: july })));
-      const numbers = results.map((r) => r.archive_number).sort();
+      const numbers = results.map((r: Json) => r.archive_number).sort();
       assert.deepEqual(numbers, ['001', '002', '003', '004', '005'].map((n) => `${n}/KI/UND/07.33`));
 
-      const second = results.find((r) => r.archive_number.startsWith('002/'));
-      await documents.rejectDocument(head(), second.id, { note: 'Ditolak untuk uji' });
+      const second = results.find((r: Json) => r.archive_number.startsWith('002/'));
+      await documents.rejectDocument(head(), second!.id, { note: 'Ditolak untuk uji' });
       assert.equal((await submitAt(new Date('2033-07-20T03:00:00Z'))).archive_number, '002/KI/UND/07.33', 'released 002 is reused');
       assert.equal((await submitAt(new Date('2033-07-21T03:00:00Z'))).archive_number, '006/KI/UND/07.33');
       assert.equal((await submitAt(new Date('2033-07-31T17:30:00Z'))).archive_number, '001/KI/UND/08.33', '1 August in Jakarta');
@@ -390,7 +391,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
         `INSERT INTO users (division_id, name, email, password_hash, role) VALUES (?, 'Kepala Kemahasiswaan', 'kmhs.rbac@uisi.test', ?, 'STUDENT_AFFAIRS_HEAD')`,
         [staff.division_id, staff.password_hash],
       );
-      const { DUMMY_PASSWORD } = await import('../scripts/seed.js');
+      const { DUMMY_PASSWORD } = await import('../scripts/seed.ts');
       tokens.kmhs = (await api(null, 'POST', '/api/auth/login', { email: 'kmhs.rbac@uisi.test', password: DUMMY_PASSWORD })).body.token;
       const doc = (await submit('kiStaff', (await draft('kiStaff', 'Untuk kemahasiswaan')).id)).body.data;
       const res = await api('kmhs', 'POST', `/api/documents/${doc.id}/approve`);
@@ -416,7 +417,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
-      const { numberingPeriod } = await import('../src/services/archiveNumber.js');
+      const { numberingPeriod } = await import('../src/services/archiveNumber.ts');
       const { year, month } = numberingPeriod();
       const [[{ n }]] = await pool.query(
         `SELECT COALESCE(MAX(l.seq), 0) AS n FROM letter_numbers l JOIN divisions d ON d.id = l.division_id
@@ -529,7 +530,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       const keu = tokens.users.keuStaff;
       const jan = new Date('2031-01-15T03:00:00Z');
       const feb = new Date('2031-02-01T00:00:00Z'); // 07:00 in Jakarta
-      const sub = async (u, now) =>
+      const sub = async (u: Json, now: Date) =>
         (await documents.submitDocument(u, (await draft(u === ki ? 'kiStaff' : 'keuStaff')).id, { now })).archive_number;
 
       assert.equal(await sub(ki, jan), '001/KI/UND/01.31');
@@ -542,17 +543,17 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       const users = ['kiStaff', 'kiStaff2'];
       const drafts = await Promise.all(Array.from({ length: 20 }, (_, i) => draft(users[i % 2], `Paralel ${i}`)));
       const results = await Promise.all(drafts.map((d, i) => submit(users[i % 2], d.id)));
-      assert.ok(results.every((r) => r.status === 200), JSON.stringify(results.find((r) => r.status !== 200)));
+      assert.ok(results.every((r: Json) => r.status === 200), JSON.stringify(results.find((r: Json) => r.status !== 200)));
 
-      const numbers = results.map((r) => r.body.data.archive_number);
+      const numbers = results.map((r: Json) => r.body.data.archive_number);
       assert.equal(new Set(numbers).size, numbers.length);
       const seqs = numbers.map((n) => Number(n.split('/')[0])).sort((x, y) => x - y);
       for (let i = 1; i < seqs.length; i++) assert.equal(seqs[i], seqs[i - 1] + 1, 'no gaps');
     });
 
     test('a failed save rolls back and does not consume a number', async () => {
-      const { withTransaction } = await import('../src/db.js');
-      const { allocateNumber } = await import('../src/services/archiveNumber.js');
+      const { withTransaction } = await import('../src/db.ts');
+      const { allocateNumber } = await import('../src/services/archiveNumber.ts');
       const [[kiDiv]] = await pool.query(`SELECT id FROM divisions WHERE code = 'KI'`);
       const now = new Date('2032-03-10T03:00:00Z');
 

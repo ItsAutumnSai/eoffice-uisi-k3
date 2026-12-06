@@ -1,15 +1,31 @@
-import { pool, withTransaction } from '../db.js';
-import { APPROVAL_DENIED, isApprover } from '../rbac.js';
-import { conflict, forbidden, notFound, unprocessable } from '../errors.js';
+import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '../db.ts';
+import { APPROVAL_DENIED, isApprover } from '../rbac.ts';
+import { conflict, errno, forbidden, notFound, unprocessable } from '../errors.ts';
+import type { DocumentStatus, SessionUser } from '../types.ts';
 import {
   allocateNumber,
   formatLetterNumber,
   markNumberUsed,
   releaseNumber,
-} from './archiveNumber.js';
+} from './archiveNumber.ts';
 
-const EDITABLE = ['DRAFT', 'REVISION_REQUESTED', 'REJECTED'];
-const CANCELLABLE = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
+const EDITABLE: DocumentStatus[] = ['DRAFT', 'REVISION_REQUESTED', 'REJECTED'];
+const CANCELLABLE: DocumentStatus[] = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
+
+/** A document row as the API returns it (columns of DOCUMENT_COLUMNS, plus content). */
+export type DocumentRow = RowDataPacket;
+
+/** The columns access checks need, from any query on documents. */
+interface AccessFields {
+  division_id: number;
+  created_by: number;
+  status: DocumentStatus;
+  is_recipient?: number | boolean;
+}
+
+export type LogAction =
+  | 'CREATE' | 'UPDATE' | 'SUBMIT' | 'RESUBMIT' | 'REQUEST_REVISION'
+  | 'REJECT' | 'CANCEL' | 'APPROVE' | 'SEND_KORIN';
 
 const DOCUMENT_COLUMNS = `
   d.id, d.division_id, dv.code AS division_code, dv.name AS division_name,
@@ -32,7 +48,7 @@ export const OUTSIDE_WORKSPACE = 'Akses Ditolak: Dokumen ini berada di luar ruan
 const PRIVATE_DRAFT = 'Akses Ditolak: Draf ini hanya dapat dibuka oleh pembuatnya';
 
 // FR-10: an existing document the user may not open is refused with 403 (a missing one is 404).
-export function assertWorkspaceAccess(user, doc, { allowRecipients }) {
+export function assertWorkspaceAccess(user: SessionUser, doc: AccessFields, { allowRecipients }: { allowRecipients: boolean }): void {
   if (doc.division_id === user.division_id) {
     if (doc.status === 'DRAFT' && doc.created_by !== user.id) throw forbidden(PRIVATE_DRAFT);
     return;
@@ -42,14 +58,17 @@ export function assertWorkspaceAccess(user, doc, { allowRecipients }) {
 }
 
 // FR-10: the workspace list only ever shows the logged-in user's division.
-export async function listDocuments(user, { status, limit = 50, offset = 0 } = {}) {
-  const params = [user.division_id, user.id];
+export async function listDocuments(
+  user: SessionUser,
+  { status, limit = 50, offset = 0 }: { status?: DocumentStatus; limit?: number; offset?: number } = {},
+): Promise<DocumentRow[]> {
+  const params: (string | number)[] = [user.division_id, user.id];
   let where = OWN_WORKSPACE;
   if (status) {
     where += ' AND d.status = ?';
     params.push(status);
   }
-  const [rows] = await pool.query(
+  const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT ${DOCUMENT_COLUMNS} ${DOCUMENT_FROM}
      WHERE ${where}
      ORDER BY d.updated_at DESC, d.id DESC
@@ -61,8 +80,8 @@ export async function listDocuments(user, { status, limit = 50, offset = 0 } = {
 
 // FR-10: a document of another division is only reachable with a KORIN grant
 // (document_recipients); otherwise the request is refused with 403.
-export async function getDocument(user, id, conn = pool) {
-  const [[doc]] = await conn.query(
+export async function getDocument(user: SessionUser, id: number, conn: Db = pool): Promise<DocumentRow> {
+  const [[doc]] = await conn.query<RowDataPacket[]>(
     `SELECT ${DOCUMENT_COLUMNS}, d.content,
             EXISTS (SELECT 1 FROM document_recipients r
                     WHERE r.document_id = d.id AND (r.user_id = ? OR r.division_id = ?)) AS is_recipient
@@ -71,14 +90,14 @@ export async function getDocument(user, id, conn = pool) {
     [user.id, user.division_id, id],
   );
   if (!doc) throw notFound();
-  assertWorkspaceAccess(user, doc, { allowRecipients: true });
+  assertWorkspaceAccess(user, doc as AccessFields, { allowRecipients: true });
   delete doc.is_recipient;
   return doc;
 }
 
 // Locks a document of the user's own division for a state change.
-async function lockOwnDocument(conn, user, id) {
-  const [[doc]] = await conn.query(
+async function lockOwnDocument(conn: Db, user: SessionUser, id: number): Promise<RowDataPacket & AccessFields> {
+  const [[doc]] = await conn.query<RowDataPacket[]>(
     `SELECT d.*, dv.code AS division_code
      FROM documents d JOIN divisions dv ON dv.id = d.division_id
      WHERE d.id = ?
@@ -86,11 +105,19 @@ async function lockOwnDocument(conn, user, id) {
     [id],
   );
   if (!doc) throw notFound();
-  assertWorkspaceAccess(user, doc, { allowRecipients: false });
-  return doc;
+  assertWorkspaceAccess(user, doc as AccessFields, { allowRecipients: false });
+  return doc as RowDataPacket & AccessFields;
 }
 
-export async function logAction(conn, { documentId, userId, action, from, to, archiveNumber = null, note = null }) {
+export async function logAction(conn: Db, { documentId, userId, action, from, to, archiveNumber = null, note = null }: {
+  documentId: number;
+  userId: number;
+  action: LogAction;
+  from: DocumentStatus | null;
+  to: DocumentStatus;
+  archiveNumber?: string | null;
+  note?: string | null;
+}): Promise<void> {
   await conn.query(
     `INSERT INTO document_logs
        (document_id, user_id, action_type, status_from, status_to, archive_number, note)
@@ -99,8 +126,8 @@ export async function logAction(conn, { documentId, userId, action, from, to, ar
   );
 }
 
-async function findActiveCategory(conn, categoryId) {
-  const [[category]] = await conn.query(
+async function findActiveCategory(conn: Db, categoryId: number): Promise<RowDataPacket> {
+  const [[category]] = await conn.query<RowDataPacket[]>(
     `SELECT id, archive_code FROM document_categories WHERE id = ? AND is_active = TRUE`,
     [categoryId],
   );
@@ -108,37 +135,48 @@ async function findActiveCategory(conn, categoryId) {
   return category;
 }
 
-async function findActiveDivision(conn, divisionId) {
-  const [[division]] = await conn.query(`SELECT id FROM divisions WHERE id = ? AND is_active = TRUE`, [divisionId]);
+async function findActiveDivision(conn: Db, divisionId: number): Promise<void> {
+  const [[division]] = await conn.query<RowDataPacket[]>(`SELECT id FROM divisions WHERE id = ? AND is_active = TRUE`, [divisionId]);
   if (!division) throw unprocessable('Divisi tujuan tidak valid');
 }
 
 // Letter body without markup, used to reject empty letters ("<p><br></p>" counts as empty).
-const plainText = (html) => String(html ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+const plainText = (html: string | null | undefined) => String(html ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
 
-function requireAuthor(user, doc) {
+function requireAuthor(user: SessionUser, doc: AccessFields): void {
   if (doc.created_by !== user.id) {
     throw forbidden('Akses ditolak: hanya pembuat dokumen yang dapat melakukan aksi ini');
   }
 }
 
 // Second line of defence behind the route middleware (also covers direct service calls).
-function requireHead(user) {
+function requireHead(user: SessionUser): void {
   if (!isApprover(user)) throw forbidden(APPROVAL_DENIED);
 }
 
-function requireStatus(doc, allowed) {
+function requireStatus(doc: AccessFields, allowed: DocumentStatus[]): void {
   if (!allowed.includes(doc.status)) {
     throw conflict(`Aksi tidak dapat dilakukan pada dokumen berstatus ${doc.status}`);
   }
 }
 
-export async function createDocument(user, { title, content = null, categoryId, recipientDivisionId = null }) {
+export interface DocumentInput {
+  title?: string;
+  content?: string | null;
+  categoryId?: number;
+  /** null clears it; undefined leaves it unchanged. */
+  recipientDivisionId?: number | null;
+}
+
+export async function createDocument(
+  user: SessionUser,
+  { title, content = null, categoryId, recipientDivisionId = null }: DocumentInput & { title: string; categoryId: number },
+): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     await findActiveCategory(conn, categoryId);
     if (recipientDivisionId) await findActiveDivision(conn, recipientDivisionId);
     // division_id always comes from the session, never from the request body.
-    const [result] = await conn.query(
+    const [result] = await conn.query<ResultSetHeader>(
       `INSERT INTO documents (division_id, category_id, recipient_division_id, created_by, title, content)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [user.division_id, categoryId, recipientDivisionId, user.id, title, content],
@@ -148,7 +186,11 @@ export async function createDocument(user, { title, content = null, categoryId, 
   });
 }
 
-export async function updateDocument(user, id, { title, content, categoryId, recipientDivisionId }) {
+export async function updateDocument(
+  user: SessionUser,
+  id: number,
+  { title, content, categoryId, recipientDivisionId }: DocumentInput,
+): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     const doc = await lockOwnDocument(conn, user, id);
     requireAuthor(user, doc);
@@ -176,17 +218,17 @@ export async function updateDocument(user, id, { title, content, categoryId, rec
  */
 export const DUPLICATE_NUMBER = 'Nomor surat sudah terdaftar di sistem. Pengajuan dibatalkan, silakan ajukan ulang.';
 
-export async function submitDocument(user, id, { now = new Date() } = {}) {
+export async function submitDocument(user: SessionUser, id: number, { now = new Date() } = {}): Promise<DocumentRow> {
   // FR-02: the unique keys on letter_numbers and documents.archive_number are the last line
   // of defence. If one fires, the whole submission rolls back (no number is consumed) and
   // the user gets a clear 409 instead of a server error.
   return submitInTransaction(user, id, now).catch((err) => {
-    if (err.errno === 1062) throw conflict(DUPLICATE_NUMBER);
+    if (errno(err) === 1062) throw conflict(DUPLICATE_NUMBER);
     throw err;
   });
 }
 
-function submitInTransaction(user, id, now) {
+function submitInTransaction(user: SessionUser, id: number, now: Date): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     const doc = await lockOwnDocument(conn, user, id);
     requireAuthor(user, doc);
@@ -198,11 +240,11 @@ function submitInTransaction(user, id, now) {
     if (!category.archive_code) throw unprocessable('Kode arsip kategori belum terdaftar');
 
     // A resubmission after a revision request keeps its slot; otherwise a slot is allocated.
-    let slot;
-    let revisionNo;
-    let action;
+    let slot: RowDataPacket;
+    let revisionNo: number;
+    let action: LogAction;
     if (doc.status === 'REVISION_REQUESTED' && doc.letter_number_id) {
-      const [[row]] = await conn.query(
+      const [[row]] = await conn.query<RowDataPacket[]>(
         `SELECT id, seq, period_year AS year, period_month AS month FROM letter_numbers WHERE id = ?`,
         [doc.letter_number_id],
       );
@@ -210,7 +252,7 @@ function submitInTransaction(user, id, now) {
       revisionNo = doc.revision_no + 1;
       action = 'RESUBMIT';
     } else {
-      slot = await allocateNumber(conn, { divisionId: doc.division_id, divisionCode: doc.division_code, now });
+      slot = (await allocateNumber(conn, { divisionId: doc.division_id, divisionCode: doc.division_code, now })) as RowDataPacket;
       revisionNo = 0;
       action = 'SUBMIT';
     }
@@ -232,7 +274,7 @@ function submitInTransaction(user, id, now) {
   });
 }
 
-export async function requestRevision(user, id, { note }) {
+export async function requestRevision(user: SessionUser, id: number, { note }: { note: string }): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     requireHead(user);
     const doc = await lockOwnDocument(conn, user, id);
@@ -247,7 +289,12 @@ export async function requestRevision(user, id, { note }) {
 }
 
 // Reject and cancel both return the number to the pool and clear it from the document.
-async function closeAndRelease(conn, user, doc, { status, action, note = null }) {
+async function closeAndRelease(
+  conn: Db,
+  user: SessionUser,
+  doc: RowDataPacket & AccessFields,
+  { status, action, note = null }: { status: DocumentStatus; action: LogAction; note?: string | null },
+): Promise<void> {
   if (doc.letter_number_id) await releaseNumber(conn, doc.letter_number_id);
   await conn.query(
     `UPDATE documents
@@ -261,7 +308,7 @@ async function closeAndRelease(conn, user, doc, { status, action, note = null })
   });
 }
 
-export async function rejectDocument(user, id, { note }) {
+export async function rejectDocument(user: SessionUser, id: number, { note }: { note: string }): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     requireHead(user);
     const doc = await lockOwnDocument(conn, user, id);
@@ -271,7 +318,11 @@ export async function rejectDocument(user, id, { note }) {
   });
 }
 
-export async function cancelDocument(user, id, { note = null } = {}) {
+export async function cancelDocument(
+  user: SessionUser,
+  id: number,
+  { note = null }: { note?: string | null } = {},
+): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     const doc = await lockOwnDocument(conn, user, id);
     requireAuthor(user, doc);
@@ -282,7 +333,7 @@ export async function cancelDocument(user, id, { note = null } = {}) {
 }
 
 // Placeholder for the signing flow (FR-11/FR-12): once approved the number is final.
-export async function approveDocument(user, id) {
+export async function approveDocument(user: SessionUser, id: number): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     requireHead(user);
     const doc = await lockOwnDocument(conn, user, id);
@@ -300,9 +351,9 @@ export async function approveDocument(user, id) {
 // FR-07: status history of a document the user can open (same access rule as getDocument:
 // 404 if it does not exist, 403 outside the workspace). Each row names the actor and their
 // role (jabatan); reject/cancel rows keep the number that was released.
-export async function listDocumentLogs(user, id) {
+export async function listDocumentLogs(user: SessionUser, id: number): Promise<RowDataPacket[]> {
   await getDocument(user, id);
-  const [rows] = await pool.query(
+  const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT l.id, l.action_type, l.status_from, l.status_to, l.archive_number, l.note, l.created_at,
             u.name AS user_name, u.role AS user_role, ud.name AS user_division_name
      FROM document_logs l

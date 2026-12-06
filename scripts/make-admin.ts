@@ -1,18 +1,18 @@
 // Grants (or revokes) admin rights from the command line, e.g. for the first admin.
-//   node scripts/make-admin.js nama@uisi.ac.id
-//   node scripts/make-admin.js nama@uisi.ac.id --revoke
-import mysql from 'mysql2/promise';
-import { config } from '../src/config.js';
+//   node scripts/make-admin.ts nama@uisi.ac.id
+//   node scripts/make-admin.ts nama@uisi.ac.id --revoke
+import mysql, { type ResultSetHeader } from 'mysql2/promise';
+import { config } from '../src/config.ts';
 
 const email = process.argv[2]?.trim().toLowerCase();
 if (!email) {
-  console.error('Usage: node scripts/make-admin.js <email> [--revoke]');
+  console.error('Usage: node scripts/make-admin.ts <email> [--revoke]');
   process.exit(1);
 }
 const admin = !process.argv.includes('--revoke');
 const conn = await mysql.createConnection(config.db);
 try {
-  const [res] = await conn.query('UPDATE users SET is_admin = ? WHERE email = ?', [admin, email]);
+  const [res] = await conn.query<ResultSetHeader>('UPDATE users SET is_admin = ? WHERE email = ?', [admin, email]);
   if (!res.affectedRows) {
     console.error(`No user with email ${email}`);
     process.exitCode = 1;

@@ -1,12 +1,12 @@
 import path from 'node:path';
-import express from 'express';
-import { authenticate, login } from './auth.js';
-import { pool } from './db.js';
-import { HttpError } from './errors.js';
-import { adminRouter } from './routes/admin.js';
-import { listInbox } from './services/korin.js';
-import { documentsRouter } from './routes/documents.js';
-import { googleEnabled, googleRouter } from './google.js';
+import express, { type ErrorRequestHandler } from 'express';
+import { authenticate, login } from './auth.ts';
+import { pool, type RowDataPacket } from './db.ts';
+import { HttpError } from './errors.ts';
+import { adminRouter } from './routes/admin.ts';
+import { listInbox } from './services/korin.ts';
+import { documentsRouter } from './routes/documents.ts';
+import { googleEnabled, googleRouter } from './google.ts';
 
 const PUBLIC_DIR = path.resolve(import.meta.dirname, '../public');
 
@@ -50,12 +50,12 @@ export function createApp() {
 
   // FR-09: choices for "Divisi/Penerima Tujuan" in the letter form.
   app.get('/api/divisions', async (_req, res) => {
-    const [rows] = await pool.query(`SELECT id, code, name FROM divisions WHERE is_active = TRUE ORDER BY name`);
+    const [rows] = await pool.query<RowDataPacket[]>(`SELECT id, code, name FROM divisions WHERE is_active = TRUE ORDER BY name`);
     res.json({ data: rows });
   });
 
   app.get('/api/categories', async (_req, res) => {
-    const [rows] = await pool.query(
+    const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT id, name, archive_code FROM document_categories WHERE is_active = TRUE ORDER BY name`,
     );
     res.json({ data: rows });
@@ -63,13 +63,13 @@ export function createApp() {
 
   app.use((_req, _res, next) => next(new HttpError(404, 'Endpoint tidak ditemukan')));
 
-  // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
-    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body JSON tidak valid' });
+  const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof HttpError) return void res.status(err.status).json({ error: err.message });
+    if (err?.type === 'entity.parse.failed') return void res.status(400).json({ error: 'Body JSON tidak valid' });
     console.error(err);
     res.status(500).json({ error: 'Terjadi kesalahan pada server' });
-  });
+  };
+  app.use(onError);
 
   return app;
 }

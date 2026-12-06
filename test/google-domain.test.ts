@@ -1,7 +1,7 @@
 // Unit tests for the Google sign-in domain allowlist (no database needed).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { domainAllowed } from '../src/google.js';
+import { domainAllowed } from '../src/google.ts';
 
 const UISI = ['uisi.ac.id'];
 

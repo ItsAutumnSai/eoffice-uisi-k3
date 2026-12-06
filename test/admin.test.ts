@@ -2,18 +2,20 @@
 // when DB_NAME ends in "_test" or ALLOW_DB_RESET=1 is set.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { config } from '../src/config.js';
+import type { Server } from 'node:http';
+import { config } from '../src/config.ts';
+import { listen, type ApiResult, type Json, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
 describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET=1' }, () => {
-  let server;
-  let base;
-  let pool;
-  const tokens = {};
-  const ids = {};
+  let server: Server;
+  let base: string;
+  let pool: TestPool;
+  const tokens: Record<string, Json> = {};
+  const ids: Record<string, Json> = {};
 
-  async function api(who, method, path, body) {
+  async function api(who: string | null, method: string, path: string, body?: unknown): Promise<ApiResult> {
     const res = await fetch(`${base}${path}`, {
       method,
       headers: { 'content-type': 'application/json', ...(who && { authorization: `Bearer ${tokens[who]}` }) },
@@ -22,19 +24,18 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     return { status: res.status, body: await res.json() };
   }
 
-  const login = (email, password) => api(null, 'POST', '/api/auth/login', { email, password });
+  const login = (email: string, password: string) => api(null, 'POST', '/api/auth/login', { email, password });
 
   before(async () => {
-    const { migrate } = await import('../scripts/migrate.js');
-    const { seed, DUMMY_PASSWORD } = await import('../scripts/seed.js');
+    const { migrate } = await import('../scripts/migrate.ts');
+    const { seed, DUMMY_PASSWORD } = await import('../scripts/seed.ts');
     await migrate({ fresh: true, log: () => {} });
     await seed({ log: () => {} });
 
-    ({ pool } = await import('../src/db.js'));
-    const { createApp } = await import('../src/app.js');
+    pool = (await import('../src/db.ts')).pool as unknown as TestPool;
+    const { createApp } = await import('../src/app.ts');
     server = createApp().listen(0);
-    await new Promise((r) => server.once('listening', r));
-    base = `http://127.0.0.1:${server.address().port}`;
+    base = await listen(server);
 
     for (const [key, email] of Object.entries({ admin: 'admin@uisi.test', staff: 'ki.staf@uisi.test' })) {
       const res = await login(email, DUMMY_PASSWORD);
