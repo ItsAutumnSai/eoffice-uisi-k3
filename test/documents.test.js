@@ -295,10 +295,77 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
   });
 
+  describe('FR-02 duplicate numbers', () => {
+    const ki = () => tokens.users.kiStaff;
+    const head = () => tokens.users.kiHead;
+    const submitAt = async (now, title = 'FR-02') => documents.submitDocument(ki(), (await draft('kiStaff', title)).id, { now });
+    const countNumbers = async (year, month) =>
+      (await pool.query('SELECT COUNT(*) AS n FROM letter_numbers WHERE period_year = ? AND period_month = ?', [year, month]))[0][0].n;
+
+    test('the database itself refuses a duplicate number', async () => {
+      const a = await submitAt(new Date('2033-04-10T03:00:00Z'));
+      const [[slot]] = await pool.query('SELECT * FROM letter_numbers WHERE id = (SELECT letter_number_id FROM documents WHERE id = ?)', [a.id]);
+      await assert.rejects(
+        pool.query(`INSERT INTO letter_numbers (division_id, period_year, period_month, seq, number, status) VALUES (?, ?, ?, ?, ?, 'RESERVED')`,
+          [slot.division_id, slot.period_year, slot.period_month, slot.seq, `${slot.number}-x`]),
+        { errno: 1062 },
+      );
+      const other = await draft('kiStaff', 'Lain');
+      await assert.rejects(pool.query('UPDATE documents SET archive_number = ? WHERE id = ?', [a.archive_number, other.id]), { errno: 1062 });
+    });
+
+    test('a counter that fell behind continues after the highest issued number', async () => {
+      const may = new Date('2033-05-10T03:00:00Z');
+      assert.equal((await submitAt(may)).archive_number, '001/KI/UND/05.33');
+      assert.equal((await submitAt(may)).archive_number, '002/KI/UND/05.33');
+      await pool.query(`UPDATE number_sequences SET last_seq = 0 WHERE period_year = 2033 AND period_month = 5`);
+      assert.equal((await submitAt(may)).archive_number, '003/KI/UND/05.33', 'no collision with 001/002');
+    });
+
+    test('a number already registered elsewhere is refused with 409 and nothing is consumed', async () => {
+      const june = new Date('2033-06-10T03:00:00Z');
+      const holder = await draft('kiStaff', 'Sudah memakai nomor');
+      await pool.query('UPDATE documents SET archive_number = ? WHERE id = ?', ['001/KI/UND/06.33', holder.id]);
+
+      const d = await draft('kiStaff', 'Bentrok');
+      await assert.rejects(documents.submitDocument(ki(), d.id, { now: june }), (err) => {
+        assert.equal(err.status, 409);
+        assert.equal(err.message, documents.DUPLICATE_NUMBER);
+        return true;
+      });
+      const after = (await api('kiStaff', 'GET', `/api/documents/${d.id}`)).body.data;
+      assert.equal(after.status, 'DRAFT');
+      assert.equal(after.archive_number, null);
+      assert.equal(await countNumbers(2033, 6), 0, 'the reservation was rolled back');
+
+      await pool.query('UPDATE documents SET archive_number = NULL WHERE id = ?', [holder.id]);
+      assert.equal((await documents.submitDocument(ki(), d.id, { now: june })).archive_number, '001/KI/UND/06.33');
+    });
+
+    test('TEST-02 scenario: 5 at once, a rejected 002 is reused, the next month starts at 001', async () => {
+      const july = new Date('2033-07-01T02:00:00Z');
+      const drafts = await Promise.all(Array.from({ length: 5 }, (_, i) => draft(i % 2 ? 'kiStaff2' : 'kiStaff', `Bersamaan ${i}`)));
+      const users = { kiStaff: tokens.users.kiStaff, kiStaff2: tokens.users.kiStaff2 };
+      const results = await Promise.all(drafts.map((d, i) => documents.submitDocument(users[i % 2 ? 'kiStaff2' : 'kiStaff'], d.id, { now: july })));
+      const numbers = results.map((r) => r.archive_number).sort();
+      assert.deepEqual(numbers, ['001', '002', '003', '004', '005'].map((n) => `${n}/KI/UND/07.33`));
+
+      const second = results.find((r) => r.archive_number.startsWith('002/'));
+      await documents.rejectDocument(head(), second.id, { note: 'Ditolak untuk uji' });
+      assert.equal((await submitAt(new Date('2033-07-20T03:00:00Z'))).archive_number, '002/KI/UND/07.33', 'released 002 is reused');
+      assert.equal((await submitAt(new Date('2033-07-21T03:00:00Z'))).archive_number, '006/KI/UND/07.33');
+      assert.equal((await submitAt(new Date('2033-07-31T17:30:00Z'))).archive_number, '001/KI/UND/08.33', '1 August in Jakarta');
+    });
+  });
+
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
+      const { numberingPeriod } = await import('../src/services/archiveNumber.js');
+      const { year, month } = numberingPeriod();
       const [[{ n }]] = await pool.query(
-        `SELECT COUNT(*) AS n FROM letter_numbers l JOIN divisions d ON d.id = l.division_id WHERE d.code = 'KI'`,
+        `SELECT COALESCE(MAX(l.seq), 0) AS n FROM letter_numbers l JOIN divisions d ON d.id = l.division_id
+         WHERE d.code = 'KI' AND l.period_year = ? AND l.period_month = ?`,
+        [year, month],
       );
       const a = (await submit('kiStaff', (await draft('kiStaff')).id)).body.data;
       const b = (await submit('kiStaff2', (await draft('kiStaff2', 'Keputusan', 'Surat Keputusan')).id)).body.data;
