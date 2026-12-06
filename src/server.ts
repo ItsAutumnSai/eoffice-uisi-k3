@@ -1,7 +1,7 @@
 import cluster from 'node:cluster';
 import os from 'node:os';
 import { createApp } from './app.ts';
-import { config } from './config.ts';
+import { config } from '@eoffice/shared/config.ts';
 
 const workers = config.workers > 0 ? config.workers : os.availableParallelism();
 

@@ -1,7 +1,7 @@
 // FR-11: sending approved letters to another division (KORIN) and the receiving inbox.
-import { pool, withTransaction, type Db, type RowDataPacket } from '../db.ts';
-import { HttpError, conflict, errno, notFound, unprocessable } from '../errors.ts';
-import type { DocumentStatus, SessionUser } from '../types.ts';
+import { pool, withTransaction, type Db, type RowDataPacket } from '@eoffice/shared/db.ts';
+import { HttpError, conflict, errno, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
 import { assertWorkspaceAccess, getDocument, logAction } from './documents.ts';
 
 export const NO_TARGET = 'Pilih divisi atau pejabat tujuan pengiriman';

@@ -3,11 +3,11 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router, type Request } from 'express';
-import { requireAdmin } from '../auth.ts';
-import { pool, type ResultSetHeader, type RowDataPacket } from '../db.ts';
-import { HttpError, conflict, errno, notFound } from '../errors.ts';
-import { ROLES } from '../types.ts';
-import { absent, id, parse, text, z } from '../validation.ts';
+import { requireAdmin } from '@eoffice/shared/auth.ts';
+import { pool, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
+import { HttpError, conflict, errno, notFound } from '@eoffice/shared/errors.ts';
+import { ROLES } from '@eoffice/shared/types.ts';
+import { absent, id, parse, text, z } from '@eoffice/shared/validation.ts';
 
 const MIN_PASSWORD = 8;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

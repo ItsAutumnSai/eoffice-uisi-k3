@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { loginWithEmail } from './auth.ts';
-import { config } from './config.ts';
-import { HttpError } from './errors.ts';
+import { config } from '@eoffice/shared/config.ts';
+import { HttpError } from '@eoffice/shared/errors.ts';
 
 const STATE_COOKIE = 'eoffice_oauth_state';
 const { clientId, clientSecret, redirectUri, allowedDomains } = config.google;

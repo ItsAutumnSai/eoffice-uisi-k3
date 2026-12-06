@@ -4,7 +4,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import mysql, { type RowDataPacket } from 'mysql2/promise';
-import { config } from '../src/config.ts';
+import { config } from '@eoffice/shared/config.ts';
 
 const MIGRATIONS_DIR = path.resolve(import.meta.dirname, '../db/migrations');
 

@@ -1,8 +1,8 @@
 // The Zod schemas must keep the API's Indonesian error messages (no database needed).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HttpError } from '../src/errors.ts';
-import { absent, id, paging, parse, text, z } from '../src/validation.ts';
+import { HttpError } from '@eoffice/shared/errors.ts';
+import { absent, id, paging, parse, text, z } from '@eoffice/shared/validation.ts';
 
 const message = (fn: () => unknown) => {
   try {

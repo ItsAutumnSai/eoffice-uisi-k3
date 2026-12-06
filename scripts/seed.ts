@@ -2,7 +2,7 @@
 // Every dummy user has the password "password123".
 import bcrypt from 'bcryptjs';
 import mysql, { type RowDataPacket } from 'mysql2/promise';
-import { config } from '../src/config.ts';
+import { config } from '@eoffice/shared/config.ts';
 
 export const DUMMY_PASSWORD = 'password123';
 

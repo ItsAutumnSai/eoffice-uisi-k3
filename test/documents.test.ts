@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Server } from 'node:http';
-import { config } from '../src/config.ts';
+import { config } from '@eoffice/shared/config.ts';
 import { listen, type ApiResult, type Json, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
@@ -45,7 +45,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     await migrate({ fresh: true, log: () => {} });
     await seed({ log: () => {} });
 
-    pool = (await import('../src/db.ts')).pool as unknown as TestPool;
+    pool = (await import('@eoffice/shared/db.ts')).pool as unknown as TestPool;
     documents = await import('../src/services/documents.ts');
     const { createApp } = await import('../src/app.ts');
     server = createApp().listen(0);
@@ -552,7 +552,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
 
     test('a failed save rolls back and does not consume a number', async () => {
-      const { withTransaction } = await import('../src/db.ts');
+      const { withTransaction } = await import('@eoffice/shared/db.ts');
       const { allocateNumber } = await import('../src/services/archiveNumber.ts');
       const [[kiDiv]] = await pool.query(`SELECT id FROM divisions WHERE code = 'KI'`);
       const now = new Date('2032-03-10T03:00:00Z');

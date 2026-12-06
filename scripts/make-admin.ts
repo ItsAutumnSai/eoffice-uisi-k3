@@ -2,7 +2,7 @@
 //   node scripts/make-admin.ts nama@uisi.ac.id
 //   node scripts/make-admin.ts nama@uisi.ac.id --revoke
 import mysql, { type ResultSetHeader } from 'mysql2/promise';
-import { config } from '../src/config.ts';
+import { config } from '@eoffice/shared/config.ts';
 
 const email = process.argv[2]?.trim().toLowerCase();
 if (!email) {

@@ -46,6 +46,7 @@
     "node": ">=24"
   },
   "workspaces": [
+    "packages/*",
     "web"
   ]
 }

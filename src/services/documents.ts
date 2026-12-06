@@ -1,7 +1,7 @@
-import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '../db.ts';
-import { APPROVAL_DENIED, isApprover } from '../rbac.ts';
-import { conflict, errno, forbidden, notFound, unprocessable } from '../errors.ts';
-import type { DocumentStatus, SessionUser } from '../types.ts';
+import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
+import { APPROVAL_DENIED, isApprover } from '@eoffice/shared/rbac.ts';
+import { conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
 import {
   allocateNumber,
   formatLetterNumber,

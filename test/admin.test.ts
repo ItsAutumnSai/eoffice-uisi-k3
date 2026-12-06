@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Server } from 'node:http';
-import { config } from '../src/config.ts';
+import { config } from '@eoffice/shared/config.ts';
 import { listen, type ApiResult, type Json, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
@@ -32,7 +32,7 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     await migrate({ fresh: true, log: () => {} });
     await seed({ log: () => {} });
 
-    pool = (await import('../src/db.ts')).pool as unknown as TestPool;
+    pool = (await import('@eoffice/shared/db.ts')).pool as unknown as TestPool;
     const { createApp } = await import('../src/app.ts');
     server = createApp().listen(0);
     base = await listen(server);

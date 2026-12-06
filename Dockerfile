@@ -12,9 +12,10 @@ FROM node:24-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
-COPY web/package.json ./web/
-RUN npm ci --omit=dev --workspaces=false && npm cache clean --force
+COPY packages/shared/package.json ./packages/shared/
+RUN npm ci --omit=dev -w @eoffice/shared --include-workspace-root && npm cache clean --force
 COPY tsconfig.json ./
+COPY packages ./packages
 COPY src ./src
 COPY db ./db
 COPY scripts/migrate.ts scripts/seed.ts scripts/make-admin.ts ./scripts/

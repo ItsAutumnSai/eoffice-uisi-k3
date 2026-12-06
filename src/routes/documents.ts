@@ -1,10 +1,10 @@
 import { Router, type Request, type RequestHandler } from 'express';
-import { notFound } from '../errors.ts';
+import { notFound } from '@eoffice/shared/errors.ts';
 import * as documents from '../services/documents.ts';
 import * as korin from '../services/korin.ts';
-import { requireApprover } from '../rbac.ts';
-import { DOCUMENT_STATUSES } from '../types.ts';
-import { absent, id, paging, parse, z } from '../validation.ts';
+import { requireApprover } from '@eoffice/shared/rbac.ts';
+import { DOCUMENT_STATUSES } from '@eoffice/shared/types.ts';
+import { absent, id, paging, parse, z } from '@eoffice/shared/validation.ts';
 
 function documentId(req: Request): number {
   const value = Number(req.params.id);

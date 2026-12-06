@@ -10,8 +10,8 @@
 // and the category code is added when the number is written on the document.
 // A number released by a reject/cancel goes back to the pool and the lowest
 // available one is reused first, within the same division and month.
-import { config } from '../config.ts';
-import type { Db, ResultSetHeader, RowDataPacket } from '../db.ts';
+import { config } from '@eoffice/shared/config.ts';
+import type { Db, ResultSetHeader, RowDataPacket } from '@eoffice/shared/db.ts';
 
 export interface Period {
   year: number;
