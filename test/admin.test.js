@@ -141,6 +141,24 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     assert.equal((await api('admin', 'PATCH', `/api/admin/users/${ids.admin.id}`, { is_active: false })).status, 400);
   });
 
+  test('deletes users without history; refuses self, admins and users with documents', async () => {
+    const res = await api('admin', 'POST', '/api/admin/users', {
+      name: 'Salah Input', email: 'salah.input@uisi.ac.id', division_id: ids.baak, password: 'password123',
+    });
+    const del = await api('admin', 'DELETE', `/api/admin/users/${res.body.data.id}`);
+    assert.equal(del.status, 200);
+    assert.equal((await login('salah.input@uisi.ac.id', 'password123')).status, 401);
+    assert.equal((await api('admin', 'DELETE', `/api/admin/users/${res.body.data.id}`)).status, 404);
+
+    assert.equal((await api('admin', 'DELETE', `/api/admin/users/${ids.admin.id}`)).status, 400);
+    assert.equal((await api('staff', 'DELETE', `/api/admin/users/${ids.newUser}`)).status, 403);
+
+    const [[cat]] = await pool.query('SELECT id FROM document_categories LIMIT 1');
+    const doc = await api('staff', 'POST', '/api/documents', { title: 'Surat', content: '<p>x</p>', category_id: cat.id });
+    assert.equal(doc.status, 201);
+    assert.equal((await api('admin', 'DELETE', `/api/admin/users/${ids.staff.id}`)).status, 409);
+  });
+
   test('admin rights can never be granted or revoked through the API', async () => {
     const grant = await api('admin', 'PATCH', `/api/admin/users/${ids.staff.id}`, { is_admin: true });
     assert.equal(grant.status, 403);

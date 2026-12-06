@@ -218,6 +218,26 @@ adminRouter.patch('/users/:id', async (req, res) => {
   res.json({ data: await getUser(id) });
 });
 
+// Permanent delete, only for accounts without documents or history: those rows keep the
+// audit trail (FK RESTRICT), so such accounts must be deactivated instead.
+adminRouter.delete('/users/:id', async (req, res) => {
+  const id = idParam(req);
+  const user = await getUser(id);
+  if (id === req.user.id) throw badRequest('Anda tidak dapat menghapus akun Anda sendiri');
+  if (user.is_admin) {
+    throw new HttpError(403, 'Akun admin tidak dapat dihapus dari halaman admin. Cabut hak adminnya di server terlebih dahulu.');
+  }
+  try {
+    await pool.query('DELETE FROM users WHERE id = ?', [id]);
+  } catch (err) {
+    if (err.errno === 1451) {
+      throw conflict('Pengguna ini sudah memiliki dokumen atau riwayat, sehingga tidak dapat dihapus. Nonaktifkan akunnya sebagai gantinya.');
+    }
+    throw err;
+  }
+  res.json({ ok: true });
+});
+
 adminRouter.post('/users/:id/reset-password', async (req, res) => {
   const id = idParam(req);
   await getUser(id);

@@ -61,6 +61,8 @@ a { color: inherit; }
 .btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
 .btn-outline-danger { color: var(--brand); border-color: var(--brand-line); }
 .btn-outline-danger:hover { background: var(--brand-soft); }
+.btn-danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 600; }
+.btn-danger:hover { background: #991b1b; border-color: #991b1b; }
 .btn-ghost { border-color: transparent; background: transparent; }
 .btn-block { width: 100%; }
 .btn-lg { height: 48px; }
