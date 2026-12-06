@@ -863,7 +863,13 @@ async function renderAdmin(tab) {
             <a role="tab" href="#/admin/divisi" class="${isUsers ? '' : 'on'}">Divisi</a>
           </div>
           <div class="tools">
-            <div class="input search">${I.search}<input type="search" placeholder="${isUsers ? 'Cari nama, email, atau divisi' : 'Cari kode atau nama divisi'}" aria-label="Cari"></div>
+            ${isUsers ? `
+            <select class="select filter-select" id="filter-division" aria-label="Filter divisi"><option value="">Semua divisi</option></select>
+            <select class="select filter-select" id="filter-role" aria-label="Filter peran">
+              <option value="">Semua peran</option>
+              ${Object.entries(ROLE_LABEL).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+            </select>` : ''}
+            <div class="input search">${I.search}<input type="search" placeholder="${isUsers ? 'Cari nama atau email' : 'Cari kode atau nama divisi'}" aria-label="Cari"></div>
           </div>
         </div>
         <div id="list"><div class="state"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div></div></div>
@@ -874,6 +880,7 @@ async function renderAdmin(tab) {
   let users = [];
   let divisions = [];
   let q = '';
+  const filter = { division: '', role: '' };
 
   const divisionOptions = (selected) => divisions
     .map((d) => `<option value="${d.id}" ${d.id === selected ? 'selected' : ''}>${esc(d.name)} (${esc(d.code)})${d.is_active ? '' : ' — nonaktif'}</option>`)
@@ -883,9 +890,14 @@ async function renderAdmin(tab) {
 
   function drawUsers() {
     const term = q.toLowerCase();
-    const rows = users.filter((u) => !term || [u.name, u.email, u.division_name, u.division_code].some((v) => v.toLowerCase().includes(term)));
+    const rows = users
+      .filter((u) => !filter.division || u.division_id === Number(filter.division))
+      .filter((u) => !filter.role || u.role === filter.role)
+      .filter((u) => !term || [u.name, u.email, u.division_name, u.division_code].some((v) => v.toLowerCase().includes(term)));
+    const filtered = filter.division || filter.role || term;
     $('#list').innerHTML = !rows.length
-      ? `<div class="state"><div class="ic">${I.search}</div><h3>Tidak ada pengguna</h3><p>Tidak ada pengguna yang cocok dengan pencarian Anda.</p></div>`
+      ? `<div class="state"><div class="ic">${I.search}</div><h3>Tidak ada pengguna</h3><p>Tidak ada pengguna yang cocok dengan filter atau pencarian Anda.</p>
+          ${filtered ? '<button type="button" class="btn" id="clear-filters">Hapus filter</button>' : ''}</div>`
       : `<div class="table-wrap"><table>
         <thead><tr><th>Pengguna</th><th>Divisi</th><th>Peran</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
         <tbody>${rows.map((u) => `
@@ -901,6 +913,14 @@ async function renderAdmin(tab) {
             </div></td>
           </tr>`).join('')}</tbody></table></div>`;
     $('#list-foot').textContent = `Menampilkan ${rows.length} dari ${users.length} pengguna`;
+    $('#clear-filters')?.addEventListener('click', () => {
+      Object.assign(filter, { division: '', role: '' });
+      q = '';
+      $('#filter-division').value = '';
+      $('#filter-role').value = '';
+      $('.search input').value = '';
+      drawUsers();
+    });
     $$('[data-edit]').forEach((b) => b.addEventListener('click', () => userForm(users.find((u) => u.id === Number(b.dataset.edit)))));
     $$('[data-reset]').forEach((b) => b.addEventListener('click', () => resetForm(users.find((u) => u.id === Number(b.dataset.reset)))));
     $$('[data-delete]').forEach((b) => b.addEventListener('click', () => deleteForm(users.find((u) => u.id === Number(b.dataset.delete)))));
@@ -933,6 +953,11 @@ async function renderAdmin(tab) {
         api('/api/admin/divisions'),
         isUsers ? api('/api/admin/users') : { data: [] },
       ]);
+      if (isUsers) {
+        // Rebuilt on every load so new or renamed divisions appear; keeps the current choice.
+        if (filter.division && !divisions.some((d) => d.id === Number(filter.division))) filter.division = '';
+        $('#filter-division').innerHTML = `<option value="">Semua divisi</option>${divisionOptions(Number(filter.division))}`;
+      }
       draw();
     } catch (err) {
       if (err.status === 401) return;
@@ -1051,6 +1076,10 @@ async function renderAdmin(tab) {
 
   $('#add').addEventListener('click', () => (isUsers ? userForm(null) : divisionForm(null)));
   $('.search input').addEventListener('input', (e) => { q = e.target.value.trim(); draw(); });
+  if (isUsers) {
+    $('#filter-division').addEventListener('change', (e) => { filter.division = e.target.value; draw(); });
+    $('#filter-role').addEventListener('change', (e) => { filter.role = e.target.value; draw(); });
+  }
   await load();
 }
 

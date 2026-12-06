@@ -323,6 +323,7 @@ tbody tr:hover td { background: var(--bg); }
 .toast.error { background: var(--brand); }
 
 /* Admin page */
+.filter-select { height: 36px; width: auto; max-width: 240px; font-size: 13px; }
 .actions-col { text-align: right; white-space: nowrap; }
 .row-actions { display: inline-flex; gap: 8px; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -361,6 +362,7 @@ tbody tr:hover td { background: var(--bg); }
   .user div { display: none; }
   .search { width: 100%; }
   .grid-2 { grid-template-columns: 1fr; }
+  .filter-select { flex: 1; max-width: none; }
   .paper { padding: 24px 20px; min-height: 0; }
   .paper-wrap { padding: 12px; }
   .paper .meta { grid-template-columns: 90px 10px 1fr; }
