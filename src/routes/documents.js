@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { HttpError, notFound } from '../errors.js';
 import * as documents from '../services/documents.js';
+import * as korin from '../services/korin.js';
 
 const STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
@@ -81,6 +82,28 @@ documentsRouter.patch('/:id', async (req, res) => {
     recipientDivisionId: recipientDivision(req.body),
   });
   res.json({ data: doc });
+});
+
+// FR-11: KORIN. division_id is the receiving division; note is the disposition note.
+documentsRouter.post('/:id/korin', async (req, res) => {
+  const divisionId = req.body?.division_id;
+  if (divisionId !== undefined && divisionId !== null && divisionId !== '' && (!Number.isSafeInteger(divisionId) || divisionId <= 0)) {
+    throw badRequest('division_id tidak valid');
+  }
+  const data = await korin.sendKorin(req.user, documentId(req), {
+    divisionId: divisionId || null,
+    note: optionalString(req.body, 'note', { max: 2000 })?.trim() || null,
+  });
+  res.status(201).json({ data });
+});
+
+documentsRouter.get('/:id/korin', async (req, res) => {
+  res.json({ data: await korin.listRoutings(req.user, documentId(req)) });
+});
+
+documentsRouter.post('/:id/korin/read', async (req, res) => {
+  await korin.markRead(req.user, documentId(req));
+  res.json({ ok: true });
 });
 
 documentsRouter.post('/:id/submit', async (req, res) => {

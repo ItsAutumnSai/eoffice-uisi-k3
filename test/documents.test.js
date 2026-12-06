@@ -219,6 +219,82 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
   });
 
+  describe('FR-11 KORIN', () => {
+    const divisionId = async (code) => (await pool.query('SELECT id FROM divisions WHERE code = ?', [code]))[0][0].id;
+    async function approved(title = 'KORIN') {
+      const d = await draft('kiStaff', title);
+      await submit('kiStaff', d.id);
+      const res = await api('kiHead', 'POST', `/api/documents/${d.id}/approve`);
+      assert.equal(res.status, 200);
+      return res.body.data;
+    }
+
+    test('an approved letter is sent with a note and shows up in the receiving inbox', async () => {
+      const doc = await approved('Koordinasi anggaran');
+      const res = await api('kiStaff', 'POST', `/api/documents/${doc.id}/korin`, {
+        division_id: await divisionId('KEU'), note: 'Mohon ditindaklanjuti',
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      assert.equal(res.body.data.length, 1);
+      assert.equal(res.body.data[0].division_code, 'KEU');
+      assert.equal(res.body.data[0].sender_division_name, 'Kantor Internasional');
+
+      const inbox = (await api('keuStaff', 'GET', '/api/korin/inbox')).body;
+      const item = inbox.data.find((r) => r.id === doc.id);
+      assert.ok(item, 'letter is in the KEU inbox');
+      assert.equal(item.note, 'Mohon ditindaklanjuti');
+      assert.equal(item.sender_division_code, 'KI');
+      assert.equal(item.read_at, null);
+      assert.ok(inbox.unread >= 1);
+
+      // The receiving division can open it and its history (now including the KORIN step).
+      assert.equal((await api('keuStaff', 'GET', `/api/documents/${doc.id}`)).status, 200);
+      const history = (await api('keuStaff', 'GET', `/api/documents/${doc.id}/history`)).body.data;
+      assert.equal(history.at(-1).action_type, 'SEND_KORIN');
+      assert.equal(history.at(-1).note, 'Kepada Divisi Keuangan: Mohon ditindaklanjuti');
+
+      await api('keuStaff', 'POST', `/api/documents/${doc.id}/korin/read`);
+      const after = (await api('keuStaff', 'GET', '/api/korin/inbox')).body;
+      assert.ok(after.data.find((r) => r.id === doc.id).read_at);
+      assert.equal(after.unread, inbox.unread - 1);
+
+      // Not in the sender's own inbox, and other divisions still get 403.
+      assert.ok(!(await api('kiStaff', 'GET', '/api/korin/inbox')).body.data.some((r) => r.id === doc.id));
+    });
+
+    test('no target division gives the required message', async () => {
+      const doc = await approved();
+      const res = await api('kiStaff', 'POST', `/api/documents/${doc.id}/korin`, { note: 'x' });
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error, 'Pilih divisi atau pejabat tujuan pengiriman');
+    });
+
+    test('drafts, rejected and waiting letters cannot be sent', async () => {
+      const keu = await divisionId('KEU');
+      const d = await draft('kiStaff', 'Masih draf');
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${d.id}/korin`, { division_id: keu })).status, 409);
+      await submit('kiStaff', d.id);
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${d.id}/korin`, { division_id: keu })).status, 409);
+      await api('kiHead', 'POST', `/api/documents/${d.id}/reject`, { note: 'Tidak' });
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${d.id}/korin`, { division_id: keu })).status, 409);
+      await submit('kiStaff', d.id); // give the released number back to keep the pool clean
+    });
+
+    test('rejects own division, duplicates, unknown divisions and other divisions\' letters', async () => {
+      const doc = await approved();
+      const keu = await divisionId('KEU');
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('KI') })).status, 422);
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${doc.id}/korin`, { division_id: 999999 })).status, 422);
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${doc.id}/korin`, { division_id: keu })).status, 201);
+      assert.equal((await api('kiStaff2', 'POST', `/api/documents/${doc.id}/korin`, { division_id: keu })).status, 409);
+      // A receiving division cannot forward someone else's letter.
+      assert.equal((await api('keuStaff', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') })).status, 403);
+      const sdm = await api('kiHead', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') });
+      assert.equal(sdm.status, 201, 'the head can send it too');
+      assert.deepEqual(sdm.body.data.map((r) => r.division_code), ['KEU', 'SDM']);
+    });
+  });
+
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
       const [[{ n }]] = await pool.query(
