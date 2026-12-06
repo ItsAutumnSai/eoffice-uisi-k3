@@ -1,6 +1,8 @@
 import type { DocumentStatus, Role, User } from './types';
 
 export const TZ = 'Asia/Jakarta';
+/** Where letters are signed, printed before the date. */
+export const LETTER_CITY = 'Gresik';
 export const EDITABLE: DocumentStatus[] = ['DRAFT', 'REVISION_REQUESTED', 'REJECTED'];
 export const CANCELLABLE: DocumentStatus[] = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
 
