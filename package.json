@@ -11,7 +11,9 @@
     "db:fresh": "node --env-file=.env scripts/migrate.ts --fresh && node --env-file=.env scripts/seed.ts",
     "db:seed": "node --env-file=.env scripts/seed.ts",
     "admin:grant": "node --env-file=.env scripts/make-admin.ts",
-    "erd": "node --env-file=.env scripts/erd.js"
+    "erd": "node --env-file=.env scripts/erd.js",
+    "web:dev": "npm run dev -w @eoffice/web",
+    "web:build": "npm run build -w @eoffice/web"
   },
   "repository": {
     "type": "git",
@@ -37,9 +39,12 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.19.4",
     "@viz-js/viz": "^3.31.0",
-    "typescript": "^7.0.2"
+    "typescript": "~5.9"
   },
   "engines": {
     "node": ">=24"
-  }
+  },
+  "workspaces": [
+    "web"
+  ]
 }

@@ -1,0 +1,44 @@
+import { createRouter, createWebHashHistory } from 'vue-router';
+import AppShell from './components/AppShell.vue';
+import { useSession } from './stores/session';
+import { useUi } from './stores/ui';
+import DocumentListView from './views/DocumentListView.vue';
+import LoginView from './views/LoginView.vue';
+import SsoView from './views/SsoView.vue';
+
+// Hash URLs (#/dokumen/5) keep old links working and let Google sign-in return to /#/sso.
+export const router = createRouter({
+  history: createWebHashHistory(),
+  scrollBehavior: () => ({ top: 0 }),
+  routes: [
+    { path: '/login', component: LoginView, meta: { public: true } },
+    { path: '/sso', component: SsoView, meta: { public: true } },
+    {
+      path: '/',
+      component: AppShell,
+      children: [
+        {
+          path: '',
+          component: DocumentListView,
+          props: () => ({ mode: useSession().user?.role === 'HEAD' ? 'queue' : 'mine' }),
+          meta: { nav: 'home' },
+        },
+        { path: 'dokumen', component: DocumentListView, props: { mode: 'division' }, meta: { nav: 'dokumen', crumb: 'Dokumen Divisi' } },
+      ],
+    },
+    { path: '/:rest(.*)*', redirect: '/' },
+  ],
+});
+
+router.beforeEach((to) => {
+  const session = useSession();
+  if (to.meta.public) return to.path === '/login' && session.token ? '/' : true;
+  if (!session.token) return '/login';
+  if (to.meta.admin && !session.user?.is_admin) return '/';
+  return true;
+});
+
+router.afterEach((to) => {
+  document.title = 'E-Office UISI';
+  useUi().crumb = to.meta.crumb ?? '';
+});
