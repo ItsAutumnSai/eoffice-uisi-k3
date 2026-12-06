@@ -177,7 +177,7 @@ function renderLogin() {
   <div class="login">
     <aside class="brand-panel">
       <div class="logo">
-        <span class="logo-mark">UICI</span>
+        <img class="logo-mark" src="/img/logo-uisi.svg" alt="Logo UISI">
         <div class="logo-text"><strong>E-Office UISI</strong><span>Workspace &amp; Workflow</span></div>
       </div>
       <div class="pitch">
@@ -193,7 +193,7 @@ function renderLogin() {
     </aside>
     <main class="login-main">
       <section class="login-card" aria-labelledby="login-title">
-        <span class="logo-mark">UICI</span>
+        <img class="logo-mark" src="/img/logo-uisi.svg" alt="Logo UISI">
         <p class="welcome">Selamat datang di</p>
         <h2 id="login-title">E‑Office UISI</h2>
         <p class="lead">Masuk untuk mengelola persuratan sesuai peran dan divisi Anda.</p>
@@ -277,7 +277,7 @@ function renderShell({ active, crumb, head = '', body = '' }) {
   <div class="shell">
     <aside class="sidebar" aria-label="Navigasi">
       <div class="logo">
-        <span class="logo-mark">UICI</span>
+        <img class="logo-mark" src="/img/logo-uisi.svg" alt="Logo UISI">
         <div class="logo-text"><strong>E-Office UISI</strong><span>Workspace &amp; Workflow</span></div>
       </div>
       <div class="side-block">
@@ -517,7 +517,7 @@ function paper(doc, { editable = false, categoryName = '' } = {}) {
   return `
   <article class="paper">
     <header class="kop">
-      <span class="logo-mark">UICI</span>
+      <img class="logo-mark" src="/img/logo-uisi.svg" alt="Logo UISI">
       <div>YAYASAN SEMEN INDONESIA<small>Universitas Internasional Semen Indonesia</small></div>
     </header>
     <p class="title" id="paper-title">${esc(categoryName || doc.category_name || 'Surat')}</p>

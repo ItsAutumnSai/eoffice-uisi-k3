@@ -124,8 +124,8 @@ a { color: inherit; }
 }
 .logo { display: flex; align-items: center; gap: 10px; }
 .logo-mark {
-  display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius);
-  background: var(--brand); color: #fff; font-weight: 700; font-size: 15px; letter-spacing: -.01em; flex: none;
+  display: block; width: 40px; height: 40px; padding: 3px; border-radius: var(--radius);
+  background: #fff; border: 1px solid var(--line); object-fit: contain; flex: none;
 }
 .logo-text strong { display: block; font-weight: 600; font-size: 16px; line-height: 20px; }
 .logo-text span { font-size: 13px; color: #a1a1aa; }
@@ -142,7 +142,7 @@ a { color: inherit; }
   width: 100%; max-width: 430px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 36px; box-shadow: var(--shadow-card);
 }
-.login-card .logo-mark { width: 56px; height: 56px; font-size: 18px; }
+.login-card .logo-mark { width: 64px; height: 64px; padding: 6px; }
 .login-card .welcome { color: var(--subtle); margin: 28px 0 8px; }
 .login-card h2 { color: var(--brand-deep); font-size: 30px; line-height: 38px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
 .login-card .lead { color: var(--subtle); margin: 12px 0 0; }
@@ -290,7 +290,7 @@ tbody tr:hover td { background: var(--bg); }
   padding: 48px 56px; font-family: var(--serif); font-size: 15px; line-height: 1.6; color: #111; min-height: 760px;
 }
 .kop { display: flex; align-items: center; gap: 16px; padding-bottom: 12px; border-bottom: 3px double #111; }
-.kop .logo-mark { width: 52px; height: 52px; font-family: var(--font); }
+.kop .logo-mark { width: 64px; height: 64px; padding: 0; border: 0; }
 .kop div { font-weight: 700; line-height: 1.25; }
 .kop small { display: block; font-size: 13px; font-style: italic; }
 .paper .title { text-align: center; margin: 28px 0 4px; font-size: 18px; font-weight: 700; text-transform: uppercase; }
