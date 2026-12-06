@@ -31,6 +31,7 @@ const DOCUMENT_COLUMNS = `
   d.id, d.division_id, dv.code AS division_code, dv.name AS division_name,
   d.category_id, c.name AS category_name, d.created_by, u.name AS created_by_name,
   d.recipient_division_id, rd.name AS recipient_division_name,
+  d.template_id, d.letter_title, d.form_code, d.attachment,
   d.title, d.status, d.revision_no, d.archive_number, d.archive_code,
   d.submitted_at, d.created_at, d.updated_at`;
 
@@ -115,6 +116,13 @@ export async function listDocuments(
 export async function getDocument(user: SessionUser, id: number, conn: Db = pool): Promise<DocumentRow> {
   const [[doc]] = await conn.query<RowDataPacket[]>(
     `SELECT ${DOCUMENT_COLUMNS}, d.content,
+            -- Printed in the signature block: whoever approved it, otherwise the current head.
+            COALESCE(
+              (SELECT au.name FROM document_logs al JOIN users au ON au.id = al.user_id
+               WHERE al.document_id = d.id AND al.action_type = 'APPROVE' ORDER BY al.id DESC LIMIT 1),
+              (SELECT h.name FROM users h
+               WHERE h.division_id = d.division_id AND h.role = 'HEAD' AND h.is_active = TRUE ORDER BY h.id LIMIT 1)
+            ) AS signer_name,
             EXISTS (SELECT 1 FROM document_recipients r
                     WHERE r.document_id = d.id AND (r.user_id = ? OR r.division_id = ?)) AS is_recipient
      ${DOCUMENT_FROM}
@@ -167,6 +175,16 @@ async function findActiveCategory(conn: Db, categoryId: number): Promise<RowData
   return category;
 }
 
+async function findUsableTemplate(conn: Db, user: SessionUser, templateId: number): Promise<RowDataPacket> {
+  const [[template]] = await conn.query<RowDataPacket[]>(
+    `SELECT id, letter_title, form_code FROM letter_templates
+     WHERE id = ? AND is_active = TRUE AND (division_id IS NULL OR division_id = ?)`,
+    [templateId, user.division_id],
+  );
+  if (!template) throw unprocessable('Template surat tidak valid');
+  return template;
+}
+
 async function findActiveDivision(conn: Db, divisionId: number): Promise<void> {
   const [[division]] = await conn.query<RowDataPacket[]>(`SELECT id FROM divisions WHERE id = ? AND is_active = TRUE`, [divisionId]);
   if (!division) throw unprocessable('Divisi tujuan tidak valid');
@@ -198,20 +216,27 @@ export interface DocumentInput {
   categoryId?: number;
   /** null clears it; undefined leaves it unchanged. */
   recipientDivisionId?: number | null;
+  /** The "Lampiran" line; null clears it. */
+  attachment?: string | null;
 }
 
 export async function createDocument(
   user: SessionUser,
-  { title, content = null, categoryId, recipientDivisionId = null }: DocumentInput & { title: string; categoryId: number },
+  { title, content = null, categoryId, recipientDivisionId = null, attachment = null, templateId = null }:
+    DocumentInput & { title: string; categoryId: number; templateId?: number | null },
 ): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     await findActiveCategory(conn, categoryId);
     if (recipientDivisionId) await findActiveDivision(conn, recipientDivisionId);
+    // The letter keeps its template's title and form code from now on.
+    const template = templateId ? await findUsableTemplate(conn, user, templateId) : null;
     // division_id always comes from the session, never from the request body.
     const [result] = await conn.query<ResultSetHeader>(
-      `INSERT INTO documents (division_id, category_id, recipient_division_id, created_by, title, content)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [user.division_id, categoryId, recipientDivisionId, user.id, title, content],
+      `INSERT INTO documents
+         (division_id, category_id, template_id, letter_title, form_code, recipient_division_id, attachment, created_by, title, content)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [user.division_id, categoryId, template?.id ?? null, template?.letter_title ?? null, template?.form_code ?? null,
+        recipientDivisionId, attachment, user.id, title, content],
     );
     await logAction(conn, { documentId: result.insertId, userId: user.id, action: 'CREATE', from: null, to: 'DRAFT' });
     return getDocument(user, result.insertId, conn);
@@ -221,7 +246,7 @@ export async function createDocument(
 export async function updateDocument(
   user: SessionUser,
   id: number,
-  { title, content, categoryId, recipientDivisionId }: DocumentInput,
+  { title, content, categoryId, recipientDivisionId, attachment }: DocumentInput,
 ): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     const doc = await lockOwnDocument(conn, user, id);
@@ -231,6 +256,9 @@ export async function updateDocument(
     if (recipientDivisionId) await findActiveDivision(conn, recipientDivisionId);
     if (recipientDivisionId !== undefined) {
       await conn.query(`UPDATE documents SET recipient_division_id = ? WHERE id = ?`, [recipientDivisionId, id]);
+    }
+    if (attachment !== undefined) {
+      await conn.query(`UPDATE documents SET attachment = ? WHERE id = ?`, [attachment, id]);
     }
     await conn.query(
       `UPDATE documents
