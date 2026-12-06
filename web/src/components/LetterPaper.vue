@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A letter on the UISI paper layout (after form FR/04-02, Korespondensi Intern): kop with the
+// A letter on the UISI paper layout (after the Korespondensi Intern form): kop with the
 // form code, underlined title and number, the Yang terhormat / Dari / Lampiran / Perihal block,
 // the body, and the "Gresik, date" signature. The body is the sanitized HTML, or the editor
 // passed in the #body slot.

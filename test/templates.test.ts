@@ -59,7 +59,7 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
       assert.equal(res.status, 200);
       const starter = res.body.data.find((t: Json) => t.letter_title === 'KORESPONDENSI INTERN');
       assert.ok(starter, who);
-      assert.equal(starter.form_code, 'FR/04-02 Rev. 01');
+      assert.equal(starter.form_code, null, 'printed without the form-code box');
       assert.equal(starter.shared, true);
       assert.equal(starter.can_edit, false);
       assert.match(starter.content, /Dengan hormat/);
@@ -114,7 +114,7 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
     const doc = res.body.data;
     assert.equal(doc.template_id, starter.id);
     assert.equal(doc.letter_title, 'KORESPONDENSI INTERN');
-    assert.equal(doc.form_code, 'FR/04-02 Rev. 01');
+    assert.equal(doc.form_code, null);
     assert.equal(doc.attachment, '1 berkas');
     assert.equal(doc.signer_name, users.kiHead.name, 'the head signs until someone approves');
 

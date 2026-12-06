@@ -134,7 +134,7 @@ load();
             </div>
             <div class="field">
               <label for="t-code">Kode formulir</label>
-              <input id="t-code" v-model="form.formCode" class="text-input mono" maxlength="50" placeholder="Contoh: FR/04-02 Rev. 01">
+              <input id="t-code" v-model="form.formCode" class="text-input mono" maxlength="50" placeholder="Contoh: FR/01-03 Rev. 00">
               <p class="hint">Dicetak di pojok kanan atas. Kosongkan jika tidak ada.</p>
             </div>
             <div class="field">
