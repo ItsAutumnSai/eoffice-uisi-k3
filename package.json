@@ -5,7 +5,7 @@
   "scripts": {
     "build": "npm run build -w @eoffice/web",
     "test": "node --env-file=.env --test --test-concurrency=1 \"test/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @eoffice/web",
     "start": "node --env-file=.env scripts/start.ts",
     "dev": "node --env-file=.env scripts/start.ts --watch",
     "db:migrate": "node --env-file=.env scripts/migrate.ts",

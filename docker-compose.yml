@@ -1,8 +1,76 @@
-# Production stack: MySQL 8 + the E-Office app (one Node worker per CPU core).
-#   cp .env.example .env    # set DB_PASSWORD, JWT_SECRET, MYSQL_ROOT_PASSWORD
+# E-Office: Traefik gateway, the web app, two Node services and MySQL.
+#   cp .env.example .env    # set DB_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET
 #   docker compose up -d --build
-#   docker compose run --rm app node scripts/seed.ts   # optional dummy data
+#   docker compose run --rm migrate node scripts/seed.ts   # optional dummy data
+# HTTPS with Let's Encrypt: add -f docker-compose.tls.yml (see that file).
+# More capacity: docker compose up -d --scale document-service=3 (Traefik balances them).
+#
+# The /api prefixes in the router rules must match packages/shared/src/routes.ts
+# (test/gateway-routes.test.ts checks this).
+
+x-service: &service
+  env_file: ${ENV_FILE:-.env}
+  environment:
+    DB_HOST: db
+    DB_PORT: 3306
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
+  traefik:
+    image: traefik:v3.6
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+    ports:
+      - "${APP_PORT:-80}:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  web:
+    build: { context: ., target: web }
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.web.rule=PathPrefix(`/`)
+      - traefik.http.routers.web.priority=1
+      - traefik.http.services.web.loadbalancer.server.port=80
+
+  auth-service:
+    <<: *service
+    build: { context: ., target: auth-service }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=PathPrefix(`/api/auth`) || PathPrefix(`/api/admin`) || PathPrefix(`/api/divisions`)
+      - traefik.http.services.auth.loadbalancer.server.port=3000
+      - traefik.http.services.auth.loadbalancer.healthcheck.path=/healthz
+
+  document-service:
+    <<: *service
+    build: { context: ., target: document-service }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.document.rule=PathPrefix(`/api/documents`) || PathPrefix(`/api/korin`) || PathPrefix(`/api/categories`)
+      - traefik.http.services.document.loadbalancer.server.port=3000
+      - traefik.http.services.document.loadbalancer.healthcheck.path=/healthz
+
+  # Applies db/migrations once, before the services start.
+  migrate:
+    build: { context: ., target: document-service }
+    command: ["node", "scripts/migrate.ts"]
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   db:
     image: mysql:8.4
     restart: unless-stopped
@@ -12,7 +80,7 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
       TZ: UTC
-    command: ["--max-connections=500", "--innodb-buffer-pool-size=4G"]
+    command: ["--max-connections=500", "--innodb-buffer-pool-size=${DB_BUFFER_POOL:-1G}"]
     volumes:
       - db-data:/var/lib/mysql
     healthcheck:
@@ -20,33 +88,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
-
-  migrate:
-    build: .
-    command: ["node", "scripts/migrate.ts"]
-    env_file: .env
-    environment:
-      DB_HOST: db
-      DB_PORT: 3306
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: "no"
-
-  app:
-    build: .
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      DB_HOST: db
-      DB_PORT: 3306
-      PORT: 3000
-      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-0}
-    ports:
-      - "${APP_PORT:-3000}:3000"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
 
 volumes:
   db-data:
