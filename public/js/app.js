@@ -1,5 +1,6 @@
 // E-Office UISI frontend: login + division workspace (FR-10). Plain ES modules, no build step.
-// Routes (hash based): #/login, #/ (beranda), #/dokumen, #/dokumen/:id, #/dokumen/:id/edit, #/buat
+// Routes (hash based): #/login, #/ (beranda), #/dokumen, #/dokumen/:id, #/dokumen/:id/edit, #/buat,
+// #/admin (users), #/admin/divisi (admins only)
 
 const root = document.getElementById('root');
 const TZ = 'Asia/Jakarta';
@@ -52,6 +53,11 @@ const I = {
   list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   listOrdered: svg('<path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
   pilcrow: svg('<path d="M13 4v16M17 4v16M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/>'),
+  shield: svg('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'),
+  key: svg('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>'),
+  pencil: svg('<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>'),
+  trash: svg('<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6"/>'),
+  copy: svg('<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
   inbox: svg('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'),
 };
 const GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.1A6.6 6.6 0 0 1 5.5 12c0-.73.13-1.44.34-2.1V7.06H2.18A11 11 0 0 0 1 12c0 1.78.43 3.45 1.18 4.94l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.96 10.96 0 0 0 12 1 11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.3 9.14 5.38 12 5.38z"/></svg>`;
@@ -61,7 +67,11 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (sel, el = root) => el.querySelector(sel);
 const $$ = (sel, el = root) => [...el.querySelectorAll(sel)];
 const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
-const roleLabel = (u) => (u.role === 'HEAD' ? `Kepala ${u.division_name}` : `Staf ${u.division_name}`);
+const ROLE_LABEL = { STAFF: 'Staf', HEAD: 'Kepala Divisi', STUDENT_AFFAIRS_HEAD: 'Kepala Kemahasiswaan' };
+const roleLabel = (u) => ({
+  HEAD: `Kepala ${u.division_name}`,
+  STUDENT_AFFAIRS_HEAD: 'Kepala Kemahasiswaan',
+}[u.role] ?? `Staf ${u.division_name}`);
 const parseDate = (v) => (v ? new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? '' : 'Z')) : null);
 
 function fmtDate(v) {
@@ -279,6 +289,7 @@ function navItems(user) {
     { href: '#/buat', icon: I.filePlus, label: 'Buat Dokumen Baru', key: 'buat' },
     { href: '#/', icon: I.grid, label: user.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: true },
     { href: '#/dokumen', icon: I.folder, label: 'Dokumen Divisi', key: 'dokumen' },
+    ...(user.is_admin ? [{ href: '#/admin', icon: I.shield, label: 'Admin', key: 'admin' }] : []),
   ];
 }
 
@@ -769,6 +780,280 @@ async function renderEditor(id) {
   $('#title').focus();
 }
 
+// ---------- Admin: users and divisions ----------
+// Opens a modal form. onSubmit(form) throws to keep the dialog open and show the error inside it.
+function openDialog({ title, body, submitLabel = 'Simpan', onSubmit, danger = false }) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal';
+  dlg.innerHTML = `
+    <form method="dialog" novalidate>
+      <header><h2>${esc(title)}</h2><button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Tutup">${I.x}</button></header>
+      <div class="modal-body">
+        <div class="alert" role="alert" hidden>${I.alert}<div><span class="modal-error"></span></div></div>
+        ${body}
+      </div>
+      <footer>
+        <button type="button" class="btn" data-close>Batal</button>
+        ${onSubmit ? `<button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${esc(submitLabel)}</button>` : ''}
+      </footer>
+    </form>`;
+  document.body.append(dlg);
+  const form = dlg.querySelector('form');
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!onSubmit) return close();
+    const btn = form.querySelector('[type=submit]');
+    const errBox = form.querySelector('.alert');
+    btn.disabled = true;
+    errBox.hidden = true;
+    try {
+      await onSubmit(form);
+      close();
+    } catch (err) {
+      form.querySelector('.modal-error').textContent = err.message;
+      errBox.hidden = false;
+      btn.disabled = false;
+    }
+  });
+  dlg.showModal();
+  form.querySelector('input:not([type=checkbox]), select')?.focus();
+  return dlg;
+}
+
+// Shows a generated password once, with a copy button.
+function showTemporaryPassword(user, password) {
+  const dlg = openDialog({
+    title: 'Kata sandi sementara',
+    body: `
+      <p class="hint">Berikan kata sandi ini kepada <strong>${esc(user.name)}</strong> (${esc(user.email)}). Kata sandi hanya ditampilkan sekali.</p>
+      <div class="secret"><code>${esc(password)}</code><button type="button" class="btn btn-sm" data-copy>${I.copy}Salin</button></div>`,
+  });
+  dlg.querySelector('[data-copy]').addEventListener('click', async (e) => {
+    try {
+      await navigator.clipboard.writeText(password);
+      e.currentTarget.innerHTML = `${I.check}Tersalin`;
+    } catch {
+      toast('Gagal menyalin. Salin kata sandi secara manual.', 'error');
+    }
+  });
+  dlg.querySelector('footer [data-close]').textContent = 'Selesai';
+}
+
+const passwordField = (label) => `
+  <div class="field"><label for="f-password">${label}</label>
+    <input class="text-input" id="f-password" name="password" type="text" autocomplete="new-password" minlength="8" placeholder="Kosongkan untuk dibuat otomatis">
+    <p class="hint">Minimal 8 karakter. Jika dikosongkan, sistem membuat kata sandi sementara.</p></div>`;
+
+async function renderAdmin(tab) {
+  const me = memorySession.user;
+  const isUsers = tab === 'users';
+  renderShell({
+    active: 'admin',
+    crumb: isUsers ? 'Admin · Pengguna' : 'Admin · Divisi',
+    head: pageHead('Admin', 'Kelola akun pengguna, kata sandi, dan divisi beserta kodenya.',
+      `<button class="btn btn-primary" type="button" id="add">${I.plus}${isUsers ? 'Tambah Pengguna' : 'Tambah Divisi'}</button>`),
+    body: `
+      <section class="card">
+        <div class="card-head">
+          <div class="tabs" role="tablist">
+            <a role="tab" href="#/admin" class="${isUsers ? 'on' : ''}">Pengguna</a>
+            <a role="tab" href="#/admin/divisi" class="${isUsers ? '' : 'on'}">Divisi</a>
+          </div>
+          <div class="tools">
+            <div class="input search">${I.search}<input type="search" placeholder="${isUsers ? 'Cari nama, email, atau divisi' : 'Cari kode atau nama divisi'}" aria-label="Cari"></div>
+          </div>
+        </div>
+        <div id="list"><div class="state"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div></div></div>
+        <div class="card-foot"><span id="list-foot">Memuat…</span></div>
+      </section>`,
+  });
+
+  let users = [];
+  let divisions = [];
+  let q = '';
+
+  const divisionOptions = (selected) => divisions
+    .map((d) => `<option value="${d.id}" ${d.id === selected ? 'selected' : ''}>${esc(d.name)} (${esc(d.code)})${d.is_active ? '' : ' — nonaktif'}</option>`)
+    .join('');
+
+  const statusChip = (active) => `<span class="pill ${active ? 'APPROVED' : ''}">${active ? 'Aktif' : 'Nonaktif'}</span>`;
+
+  function drawUsers() {
+    const term = q.toLowerCase();
+    const rows = users.filter((u) => !term || [u.name, u.email, u.division_name, u.division_code].some((v) => v.toLowerCase().includes(term)));
+    $('#list').innerHTML = !rows.length
+      ? `<div class="state"><div class="ic">${I.search}</div><h3>Tidak ada pengguna</h3><p>Tidak ada pengguna yang cocok dengan pencarian Anda.</p></div>`
+      : `<div class="table-wrap"><table>
+        <thead><tr><th>Pengguna</th><th>Divisi</th><th>Peran</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
+        <tbody>${rows.map((u) => `
+          <tr>
+            <td><div class="person"><span class="avatar soft">${esc(initials(u.name))}</span><div>${esc(u.name)}${u.id === me.id ? ' <span class="sub">(Anda)</span>' : ''}<div class="sub">${esc(u.email)}</div></div></div></td>
+            <td>${esc(u.division_name)}<div class="sub">${esc(u.division_code)}</div></td>
+            <td>${esc(ROLE_LABEL[u.role] ?? u.role)}${u.is_admin ? '<div><span class="pill REVISION_REQUESTED">Admin</span></div>' : ''}</td>
+            <td>${statusChip(u.is_active)}</td>
+            <td class="actions-col"><div class="row-actions">
+              <button type="button" class="btn btn-sm" data-edit="${u.id}">${I.pencil}Edit</button>
+              <button type="button" class="btn btn-sm" data-reset="${u.id}">${I.key}Reset sandi</button>
+              ${u.id === me.id || u.is_admin ? '' : `<button type="button" class="btn btn-sm btn-outline-danger" data-delete="${u.id}" aria-label="Hapus ${esc(u.name)}">${I.trash}Hapus</button>`}
+            </div></td>
+          </tr>`).join('')}</tbody></table></div>`;
+    $('#list-foot').textContent = `Menampilkan ${rows.length} dari ${users.length} pengguna`;
+    $$('[data-edit]').forEach((b) => b.addEventListener('click', () => userForm(users.find((u) => u.id === Number(b.dataset.edit)))));
+    $$('[data-reset]').forEach((b) => b.addEventListener('click', () => resetForm(users.find((u) => u.id === Number(b.dataset.reset)))));
+    $$('[data-delete]').forEach((b) => b.addEventListener('click', () => deleteForm(users.find((u) => u.id === Number(b.dataset.delete)))));
+  }
+
+  function drawDivisions() {
+    const term = q.toLowerCase();
+    const rows = divisions.filter((d) => !term || d.code.toLowerCase().includes(term) || d.name.toLowerCase().includes(term));
+    $('#list').innerHTML = !rows.length
+      ? `<div class="state"><div class="ic">${I.search}</div><h3>Tidak ada divisi</h3><p>Tidak ada divisi yang cocok dengan pencarian Anda.</p></div>`
+      : `<div class="table-wrap"><table>
+        <thead><tr><th>Kode</th><th>Nama divisi</th><th>Pengguna aktif</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
+        <tbody>${rows.map((d) => `
+          <tr>
+            <td class="doc-no">${esc(d.code)}</td>
+            <td><strong>${esc(d.name)}</strong>${d.id === me.division_id ? '<div class="sub">Divisi Anda</div>' : ''}</td>
+            <td>${d.user_count}</td>
+            <td>${statusChip(d.is_active)}</td>
+            <td class="actions-col"><div class="row-actions"><button type="button" class="btn btn-sm" data-edit="${d.id}">${I.pencil}Edit</button></div></td>
+          </tr>`).join('')}</tbody></table></div>`;
+    $('#list-foot').textContent = `Menampilkan ${rows.length} dari ${divisions.length} divisi`;
+    $$('[data-edit]').forEach((b) => b.addEventListener('click', () => divisionForm(divisions.find((d) => d.id === Number(b.dataset.edit)))));
+  }
+
+  const draw = () => (isUsers ? drawUsers() : drawDivisions());
+
+  async function load() {
+    try {
+      [{ data: divisions }, { data: users }] = await Promise.all([
+        api('/api/admin/divisions'),
+        isUsers ? api('/api/admin/users') : { data: [] },
+      ]);
+      draw();
+    } catch (err) {
+      if (err.status === 401) return;
+      $('#list').innerHTML = `<div class="state error"><div class="ic">${I.x}</div><h3>Gagal memuat data</h3><p>${esc(err.message)}</p>
+        <button class="btn btn-primary" type="button" id="retry">${I.arrow}Muat ulang</button></div>`;
+      $('#list-foot').textContent = 'Data belum tersedia';
+      $('#retry').addEventListener('click', load);
+    }
+  }
+
+  // Editing your own account can change the name/division shown in the sidebar.
+  async function refreshMe() {
+    const { user } = await api('/api/auth/me');
+    memorySession = { ...memorySession, user };
+    store.set(memorySession, !!localStorage.getItem('eoffice.session'));
+  }
+
+  function userForm(user) {
+    const editing = !!user;
+    const self = editing && user.id === me.id;
+    openDialog({
+      title: editing ? 'Edit pengguna' : 'Tambah pengguna',
+      submitLabel: editing ? 'Simpan perubahan' : 'Tambah pengguna',
+      body: `
+        <div class="field"><label for="f-name">Nama lengkap <span class="req">*</span></label>
+          <input class="text-input" id="f-name" name="name" maxlength="150" required value="${esc(user?.name)}"></div>
+        <div class="field"><label for="f-email">Email <span class="req">*</span></label>
+          <input class="text-input" id="f-email" name="email" type="email" maxlength="190" required placeholder="nama@uisi.ac.id" value="${esc(user?.email)}">
+          <p class="hint">Untuk masuk dengan Google, gunakan email akun Google UISI pengguna.</p></div>
+        <div class="grid-2">
+          <div class="field"><label for="f-division">Divisi <span class="req">*</span></label>
+            <select class="select" id="f-division" name="division_id" required><option value="">Pilih divisi</option>${divisionOptions(user?.division_id)}</select></div>
+          <div class="field"><label for="f-role">Peran <span class="req">*</span></label>
+            <select class="select" id="f-role" name="role">
+              ${Object.entries(ROLE_LABEL).map(([value, label]) => `<option value="${value}" ${(user?.role ?? 'STAFF') === value ? 'selected' : ''}>${label}</option>`).join('')}
+            </select></div>
+        </div>
+        ${editing ? '' : passwordField('Kata sandi awal')}
+        ${editing ? `<label class="check"><input type="checkbox" name="is_active" ${user.is_active ? 'checked' : ''} ${self ? 'disabled' : ''}> Akun aktif (dapat masuk)</label>` : ''}
+        ${self ? '<p class="hint">Anda tidak dapat menonaktifkan akun Anda sendiri.</p>' : ''}`,
+      onSubmit: async (form) => {
+        const body = {
+          name: form.elements.name.value,
+          email: form.elements.email.value,
+          division_id: Number(form.elements.division_id.value) || null,
+          role: form.elements.role.value,
+        };
+        if (editing && !self) body.is_active = form.elements.is_active.checked;
+        if (!editing && form.elements.password.value) body.password = form.elements.password.value;
+        if (!body.division_id) throw new Error('Divisi wajib dipilih');
+        const res = editing
+          ? await api(`/api/admin/users/${user.id}`, { method: 'PATCH', body })
+          : await api('/api/admin/users', { method: 'POST', body });
+        toast(editing ? 'Pengguna diperbarui.' : 'Pengguna ditambahkan.');
+        if (self) await refreshMe();
+        if (res.temporary_password) showTemporaryPassword(res.data, res.temporary_password);
+        if (self) render(); else load();
+      },
+    });
+  }
+
+  function resetForm(user) {
+    openDialog({
+      title: 'Reset kata sandi',
+      submitLabel: 'Reset kata sandi',
+      body: `<p class="hint">Atur kata sandi baru untuk <strong>${esc(user.name)}</strong> (${esc(user.email)}).</p>${passwordField('Kata sandi baru')}`,
+      onSubmit: async (form) => {
+        const body = form.elements.password.value ? { password: form.elements.password.value } : {};
+        const res = await api(`/api/admin/users/${user.id}/reset-password`, { method: 'POST', body });
+        toast('Kata sandi berhasil direset.');
+        if (res.temporary_password) showTemporaryPassword(user, res.temporary_password);
+      },
+    });
+  }
+
+  function deleteForm(user) {
+    openDialog({
+      title: 'Hapus pengguna',
+      submitLabel: 'Hapus permanen',
+      danger: true,
+      body: `
+        <p>Hapus akun <strong>${esc(user.name)}</strong> (${esc(user.email)}) secara permanen? Tindakan ini tidak dapat dibatalkan.</p>
+        <p class="hint">Akun yang sudah memiliki dokumen atau riwayat tidak dapat dihapus agar jejak audit tetap utuh. Nonaktifkan akun tersebut melalui tombol Edit.</p>`,
+      onSubmit: async () => {
+        await api(`/api/admin/users/${user.id}`, { method: 'DELETE' });
+        toast('Pengguna dihapus.');
+        load();
+      },
+    });
+  }
+
+  function divisionForm(division) {
+    const editing = !!division;
+    const own = editing && division.id === me.division_id;
+    openDialog({
+      title: editing ? 'Edit divisi' : 'Tambah divisi',
+      submitLabel: editing ? 'Simpan perubahan' : 'Tambah divisi',
+      body: `
+        <div class="field"><label for="f-code">Kode divisi <span class="req">*</span></label>
+          <input class="text-input mono" id="f-code" name="code" maxlength="10" required placeholder="Contoh: KI" value="${esc(division?.code)}">
+          <p class="hint">Huruf dan angka saja, dipakai di nomor arsip (mis. 5/<strong>KI</strong>/12.26).${editing ? ' Mengubah kode hanya berlaku untuk nomor surat berikutnya.' : ''}</p></div>
+        <div class="field"><label for="f-name">Nama divisi <span class="req">*</span></label>
+          <input class="text-input" id="f-name" name="name" maxlength="150" required placeholder="Contoh: Kantor Internasional" value="${esc(division?.name)}"></div>
+        ${editing ? `<label class="check"><input type="checkbox" name="is_active" ${division.is_active ? 'checked' : ''} ${own ? 'disabled' : ''}> Divisi aktif</label>
+          <p class="hint">${own ? 'Anda tidak dapat menonaktifkan divisi Anda sendiri.' : 'Pengguna di divisi nonaktif tidak dapat masuk.'}</p>` : ''}`,
+      onSubmit: async (form) => {
+        const body = { code: form.elements.code.value.trim().toUpperCase(), name: form.elements.name.value };
+        if (editing && !own) body.is_active = form.elements.is_active.checked;
+        if (editing) await api(`/api/admin/divisions/${division.id}`, { method: 'PATCH', body });
+        else await api('/api/admin/divisions', { method: 'POST', body });
+        toast(editing ? 'Divisi diperbarui.' : 'Divisi ditambahkan.');
+        if (own) { await refreshMe(); render(); } else load();
+      },
+    });
+  }
+
+  $('#add').addEventListener('click', () => (isUsers ? userForm(null) : divisionForm(null)));
+  $('.search input').addEventListener('input', (e) => { q = e.target.value.trim(); draw(); });
+  await load();
+}
+
 // ---------- Google sign-in return (#/sso?token=… or #/sso?error=…) ----------
 async function handleSso(hash) {
   const params = new URLSearchParams(hash.slice('#/sso'.length).replace(/^\?/, ''));
@@ -809,6 +1094,10 @@ async function render() {
   if (hash === '#/buat') return renderEditor(null);
   if ((m = hash.match(/^#\/dokumen\/(\d+)\/edit$/))) return renderEditor(Number(m[1]));
   if ((m = hash.match(/^#\/dokumen\/(\d+)$/))) return renderDetail(Number(m[1]));
+  if (hash === '#/admin' || hash === '#/admin/divisi') {
+    if (!memorySession.user.is_admin) { location.hash = '#/'; return; }
+    return renderAdmin(hash === '#/admin' ? 'users' : 'divisions');
+  }
   location.hash = '#/';
 }
 

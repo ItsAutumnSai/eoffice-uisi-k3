@@ -9,6 +9,7 @@
     "db:migrate": "node --env-file=.env scripts/migrate.js",
     "db:fresh": "node --env-file=.env scripts/migrate.js --fresh && node --env-file=.env scripts/seed.js",
     "db:seed": "node --env-file=.env scripts/seed.js",
+    "admin:grant": "node --env-file=.env scripts/make-admin.js",
     "erd": "node --env-file=.env scripts/erd.js"
   },
   "repository": {

@@ -42,6 +42,13 @@ export async function seed({ log = console.log } = {}) {
         );
       }
     }
+    // Dummy admin for the admin page (manages users and divisions), placed in KI.
+    await conn.query(
+      `INSERT INTO users (division_id, name, email, password_hash, role, is_admin)
+       SELECT id, 'Admin E-Office', 'admin@uisi.test', ?, 'STAFF', TRUE FROM divisions WHERE code = 'KI'
+       ON DUPLICATE KEY UPDATE is_admin = TRUE`,
+      [hash],
+    );
     for (const c of categories) {
       await conn.query(
         `INSERT INTO document_categories (name, archive_code) VALUES (?, ?)
@@ -49,7 +56,7 @@ export async function seed({ log = console.log } = {}) {
         [c.name, c.archive_code],
       );
     }
-    log(`Seeded ${divisions.length} divisions, ${divisions.length * 3} users, ${categories.length} categories`);
+    log(`Seeded ${divisions.length} divisions, ${divisions.length * 3 + 1} users, ${categories.length} categories`);
   } finally {
     await conn.end();
   }
