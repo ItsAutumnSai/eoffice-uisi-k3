@@ -126,6 +126,42 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
   });
 
+  describe('FR-09 letter form', () => {
+    test('lists active divisions for the recipient field', async () => {
+      const res = await api('kiStaff', 'GET', '/api/divisions');
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body.data.map((d) => d.code).sort(), ['KEU', 'KI', 'SDM']);
+    });
+
+    test('a draft stores the recipient division without a number', async () => {
+      const [[keu]] = await pool.query(`SELECT id FROM divisions WHERE code = 'KEU'`);
+      const res = await api('kiStaff', 'POST', '/api/documents', {
+        title: 'Permohonan anggaran', content: '<p>isi</p>', category_id: categories['Nota Dinas'], recipient_division_id: keu.id,
+      });
+      assert.equal(res.status, 201);
+      assert.equal(res.body.data.status, 'DRAFT');
+      assert.equal(res.body.data.archive_number, null);
+      assert.equal(res.body.data.recipient_division_name, 'Keuangan');
+
+      const cleared = await api('kiStaff', 'PATCH', `/api/documents/${res.body.data.id}`, { recipient_division_id: null });
+      assert.equal(cleared.body.data.recipient_division_id, null);
+      const bad = await api('kiStaff', 'PATCH', `/api/documents/${res.body.data.id}`, { recipient_division_id: 999999 });
+      assert.equal(bad.status, 422);
+    });
+
+    test('an empty letter body cannot be submitted and consumes no number', async () => {
+      const res = await api('kiStaff', 'POST', '/api/documents', {
+        title: 'Kosong', content: '<p><br></p>', category_id: categories['Surat Undangan'],
+      });
+      const [[before]] = await pool.query('SELECT COUNT(*) AS n FROM letter_numbers');
+      const submitted = await submit('kiStaff', res.body.data.id);
+      assert.equal(submitted.status, 422);
+      assert.equal(submitted.body.error, 'Isi surat wajib diisi');
+      const [[after]] = await pool.query('SELECT COUNT(*) AS n FROM letter_numbers');
+      assert.equal(after.n, before.n);
+    });
+  });
+
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
       const [[{ n }]] = await pool.query(

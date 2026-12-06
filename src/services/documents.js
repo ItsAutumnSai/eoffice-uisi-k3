@@ -13,6 +13,7 @@ const CANCELLABLE = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
 const DOCUMENT_COLUMNS = `
   d.id, d.division_id, dv.code AS division_code, dv.name AS division_name,
   d.category_id, c.name AS category_name, d.created_by, u.name AS created_by_name,
+  d.recipient_division_id, rd.name AS recipient_division_name,
   d.title, d.status, d.revision_no, d.archive_number, d.archive_code,
   d.submitted_at, d.created_at, d.updated_at`;
 
@@ -20,7 +21,8 @@ const DOCUMENT_FROM = `
   FROM documents d
   JOIN divisions dv ON dv.id = d.division_id
   JOIN document_categories c ON c.id = d.category_id
-  JOIN users u ON u.id = d.created_by`;
+  JOIN users u ON u.id = d.created_by
+  LEFT JOIN divisions rd ON rd.id = d.recipient_division_id`;
 
 // Drafts are private to their author; everything else is visible to the whole division.
 const OWN_WORKSPACE = `(d.division_id = ? AND (d.status <> 'DRAFT' OR d.created_by = ?))`;
@@ -105,6 +107,14 @@ async function findActiveCategory(conn, categoryId) {
   return category;
 }
 
+async function findActiveDivision(conn, divisionId) {
+  const [[division]] = await conn.query(`SELECT id FROM divisions WHERE id = ? AND is_active = TRUE`, [divisionId]);
+  if (!division) throw unprocessable('Divisi tujuan tidak valid');
+}
+
+// Letter body without markup, used to reject empty letters ("<p><br></p>" counts as empty).
+const plainText = (html) => String(html ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+
 function requireAuthor(user, doc) {
   if (doc.created_by !== user.id) {
     throw forbidden('Akses ditolak: hanya pembuat dokumen yang dapat melakukan aksi ini');
@@ -123,26 +133,31 @@ function requireStatus(doc, allowed) {
   }
 }
 
-export async function createDocument(user, { title, content = null, categoryId }) {
+export async function createDocument(user, { title, content = null, categoryId, recipientDivisionId = null }) {
   return withTransaction(async (conn) => {
     await findActiveCategory(conn, categoryId);
+    if (recipientDivisionId) await findActiveDivision(conn, recipientDivisionId);
     // division_id always comes from the session, never from the request body.
     const [result] = await conn.query(
-      `INSERT INTO documents (division_id, category_id, created_by, title, content)
-       VALUES (?, ?, ?, ?, ?)`,
-      [user.division_id, categoryId, user.id, title, content],
+      `INSERT INTO documents (division_id, category_id, recipient_division_id, created_by, title, content)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [user.division_id, categoryId, recipientDivisionId, user.id, title, content],
     );
     await log(conn, { documentId: result.insertId, userId: user.id, action: 'CREATE', from: null, to: 'DRAFT' });
     return getDocument(user, result.insertId, conn);
   });
 }
 
-export async function updateDocument(user, id, { title, content, categoryId }) {
+export async function updateDocument(user, id, { title, content, categoryId, recipientDivisionId }) {
   return withTransaction(async (conn) => {
     const doc = await lockOwnDocument(conn, user, id);
     requireAuthor(user, doc);
     requireStatus(doc, EDITABLE);
     if (categoryId !== undefined) await findActiveCategory(conn, categoryId);
+    if (recipientDivisionId) await findActiveDivision(conn, recipientDivisionId);
+    if (recipientDivisionId !== undefined) {
+      await conn.query(`UPDATE documents SET recipient_division_id = ? WHERE id = ?`, [recipientDivisionId, id]);
+    }
     await conn.query(
       `UPDATE documents
        SET title = COALESCE(?, title), content = COALESCE(?, content), category_id = COALESCE(?, category_id)
@@ -165,6 +180,8 @@ export async function submitDocument(user, id, { now = new Date() } = {}) {
     requireAuthor(user, doc);
     requireStatus(doc, EDITABLE);
 
+    if (!doc.title?.trim()) throw unprocessable('Perihal surat wajib diisi');
+    if (!plainText(doc.content)) throw unprocessable('Isi surat wajib diisi');
     const category = await findActiveCategory(conn, doc.category_id);
     if (!category.archive_code) throw unprocessable('Kode arsip kategori belum terdaftar');
 

@@ -40,6 +40,12 @@ export function createApp() {
   app.use('/api/documents', documentsRouter);
   app.use('/api/admin', adminRouter);
 
+  // FR-09: choices for "Divisi/Penerima Tujuan" in the letter form.
+  app.get('/api/divisions', async (_req, res) => {
+    const [rows] = await pool.query(`SELECT id, code, name FROM divisions WHERE is_active = TRUE ORDER BY name`);
+    res.json({ data: rows });
+  });
+
   app.get('/api/categories', async (_req, res) => {
     const [rows] = await pool.query(
       `SELECT id, name, archive_code FROM document_categories WHERE is_active = TRUE ORDER BY name`,
