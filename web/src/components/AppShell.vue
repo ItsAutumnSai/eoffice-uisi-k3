@@ -19,9 +19,15 @@ const badge = ref(0);
 const korinBadge = ref(0);
 
 interface NavItem { to: string; icon: IconName; label: string; key: string; badge?: () => number }
+const oversight = computed(() => user.value.role === 'STUDENT_AFFAIRS_HEAD');
 const nav = computed<NavItem[]>(() => [
   { to: '/buat', icon: 'filePlus', label: 'Buat Dokumen Baru', key: 'buat' },
-  { to: '/', icon: 'grid', label: user.value.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: () => badge.value },
+  ...(oversight.value
+    ? [
+      { to: '/disahkan', icon: 'shield' as const, label: 'Surat Disahkan', key: 'disahkan' },
+      { to: '/surat-saya', icon: 'grid' as const, label: 'Surat Saya', key: 'mine', badge: () => badge.value },
+    ]
+    : [{ to: '/', icon: 'grid' as const, label: user.value.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: () => badge.value }]),
   { to: '/dokumen', icon: 'folder', label: 'Dokumen Divisi', key: 'dokumen' },
   { to: '/korin', icon: 'inbox', label: 'Kotak Masuk KORIN', key: 'korin', badge: () => korinBadge.value },
   ...(user.value.is_admin ? [{ to: '/admin', icon: 'shield' as const, label: 'Admin', key: 'admin' }] : []),

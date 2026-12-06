@@ -2,6 +2,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 import AppShell from './components/AppShell.vue';
 import { useSession } from './stores/session';
 import { useUi } from './stores/ui';
+import ApprovedListView from './views/ApprovedListView.vue';
 import DocumentDetailView from './views/DocumentDetailView.vue';
 import DocumentListView from './views/DocumentListView.vue';
 import KorinInboxView from './views/KorinInboxView.vue';
@@ -28,7 +29,11 @@ export const router = createRouter({
           component: DocumentListView,
           props: () => ({ mode: useSession().user?.role === 'HEAD' ? 'queue' : 'mine' }),
           meta: { nav: 'home' },
+          // Kepala Kemahasiswaan starts on the approved letters of every division.
+          beforeEnter: () => (useSession().user?.role === 'STUDENT_AFFAIRS_HEAD' ? '/disahkan' : true),
         },
+        { path: 'surat-saya', component: DocumentListView, props: { mode: 'mine' }, meta: { nav: 'mine', crumb: 'Surat Saya' } },
+        { path: 'disahkan', component: ApprovedListView, meta: { nav: 'disahkan', crumb: 'Surat Disahkan', oversight: true } },
         { path: 'dokumen', component: DocumentListView, props: { mode: 'division' }, meta: { nav: 'dokumen', crumb: 'Dokumen Divisi' } },
         {
           path: 'dokumen/:id(\\d+)',
@@ -57,6 +62,7 @@ router.beforeEach((to) => {
   if (to.meta.public) return to.path === '/login' && session.token ? '/' : true;
   if (!session.token) return '/login';
   if (to.meta.admin && !session.user?.is_admin) return '/';
+  if (to.meta.oversight && session.user?.role !== 'STUDENT_AFFAIRS_HEAD') return '/';
   return true;
 });
 

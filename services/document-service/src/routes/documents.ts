@@ -57,6 +57,13 @@ documentsRouter.get('/', async (req, res) => {
   res.json({ data: await documents.listDocuments(req.user, { status, limit, offset }) });
 });
 
+// Kepala Kemahasiswaan: approved letters of all divisions (403 for everyone else).
+const approvedQuery = paging.extend({ division_id: z.coerce.number().int().positive().optional().catch(undefined) });
+documentsRouter.get('/approved', async (req, res) => {
+  const { division_id: divisionId, limit, offset } = parse(approvedQuery, req.query);
+  res.json({ data: await documents.listApprovedDocuments(req.user, { divisionId, limit, offset }) });
+});
+
 documentsRouter.post('/', async (req, res) => {
   const body = parse(createBody, req.body);
   const doc = await documents.createDocument(req.user, {

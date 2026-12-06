@@ -1,5 +1,5 @@
 import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
-import { APPROVAL_DENIED, isApprover } from '@eoffice/shared/rbac.ts';
+import { APPROVAL_DENIED, OVERSIGHT_DENIED, canReadAllApproved, isApprover } from '@eoffice/shared/rbac.ts';
 import { conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
 import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
 import {
@@ -48,13 +48,45 @@ export const OUTSIDE_WORKSPACE = 'Akses Ditolak: Dokumen ini berada di luar ruan
 const PRIVATE_DRAFT = 'Akses Ditolak: Draf ini hanya dapat dibuka oleh pembuatnya';
 
 // FR-10: an existing document the user may not open is refused with 403 (a missing one is 404).
+// allowRecipients is true for reading only: KORIN recipients and Kepala Kemahasiswaan (every
+// approved letter) may open a letter of another division but never change it.
 export function assertWorkspaceAccess(user: SessionUser, doc: AccessFields, { allowRecipients }: { allowRecipients: boolean }): void {
   if (doc.division_id === user.division_id) {
     if (doc.status === 'DRAFT' && doc.created_by !== user.id) throw forbidden(PRIVATE_DRAFT);
     return;
   }
   if (allowRecipients && doc.status !== 'DRAFT' && doc.is_recipient) return;
+  if (allowRecipients && doc.status === 'APPROVED' && canReadAllApproved(user)) return;
   throw forbidden(OUTSIDE_WORKSPACE);
+}
+
+/**
+ * Kepala Kemahasiswaan: approved letters of every division, newest approval first, with who
+ * approved them. Optionally one division only.
+ */
+export async function listApprovedDocuments(
+  user: SessionUser,
+  { divisionId, limit = 50, offset = 0 }: { divisionId?: number; limit?: number; offset?: number } = {},
+): Promise<RowDataPacket[]> {
+  if (!canReadAllApproved(user)) throw forbidden(OVERSIGHT_DENIED);
+  const params: number[] = [];
+  let where = `d.status = 'APPROVED'`;
+  if (divisionId) {
+    where += ' AND d.division_id = ?';
+    params.push(divisionId);
+  }
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT ${DOCUMENT_COLUMNS}, a.created_at AS approved_at, au.name AS approved_by_name
+     ${DOCUMENT_FROM}
+     LEFT JOIN document_logs a ON a.id = (
+       SELECT MAX(l.id) FROM document_logs l WHERE l.document_id = d.id AND l.action_type = 'APPROVE')
+     LEFT JOIN users au ON au.id = a.user_id
+     WHERE ${where}
+     ORDER BY a.created_at DESC, d.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
+  );
+  return rows;
 }
 
 // FR-10: the workspace list only ever shows the logged-in user's division.

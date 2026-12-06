@@ -49,6 +49,13 @@ export async function seed({ log = console.log }: { log?: (msg: string) => void 
        ON DUPLICATE KEY UPDATE is_admin = TRUE`,
       [hash],
     );
+    // Dummy Kepala Kemahasiswaan: reads approved letters of every division.
+    await conn.query(
+      `INSERT INTO users (division_id, name, email, password_hash, role)
+       SELECT id, 'Kepala Kemahasiswaan', 'kemahasiswaan@uisi.test', ?, 'STUDENT_AFFAIRS_HEAD' FROM divisions WHERE code = 'SDM'
+       ON DUPLICATE KEY UPDATE role = 'STUDENT_AFFAIRS_HEAD'`,
+      [hash],
+    );
     for (const c of categories) {
       await conn.query(
         `INSERT INTO document_categories (name, archive_code) VALUES (?, ?)
@@ -56,7 +63,7 @@ export async function seed({ log = console.log }: { log?: (msg: string) => void 
         [c.name, c.archive_code],
       );
     }
-    log(`Seeded ${divisions.length} divisions, ${divisions.length * 3 + 1} users, ${categories.length} categories`);
+    log(`Seeded ${divisions.length} divisions, ${divisions.length * 3 + 2} users, ${categories.length} categories`);
   } finally {
     await conn.end();
   }
