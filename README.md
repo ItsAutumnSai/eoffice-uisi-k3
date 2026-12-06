@@ -24,11 +24,19 @@ Dummy users (password `password123`): `ki.kepala@uisi.test` (HEAD), `ki.staf@uis
 
 `public/` is served by the same Express app, so there is nothing to build. The pages follow the Figma file *E-Office* (Instrument Sans, `#27272a` / `#cb3737`):
 
-- **Login** (`#/login`): email + password against `POST /api/auth/login`. "Ingat saya" keeps the token in `localStorage`, otherwise `sessionStorage`. The Google button is a placeholder until SSO exists.
+- **Login** (`#/login`): email + password against `POST /api/auth/login`. "Ingat saya" keeps the token in `localStorage`, otherwise `sessionStorage`. The Google button signs in with Google when it is configured (see below).
 - **Beranda** (`#/`): HEAD sees the approval queue (submitted documents of their division), STAFF sees their own letters and drafts.
 - **Dokumen Divisi** (`#/dokumen`): the whole division workspace (FR-10), filterable by status.
 - **Detail / review** (`#/dokumen/:id`): letter preview, history, and approve / request revision / reject (HEAD) or submit / cancel (author).
 - **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template with a small rich-text toolbar. Content is sanitized to a tag allowlist before it is saved or shown.
+
+## Google sign-in
+
+1. In Google Cloud Console, create an OAuth client of type **Web application**. Add the redirect URI `https://<your-domain>/api/auth/google/callback`, and `http://localhost:3000/api/auth/google/callback` for local testing. Google requires HTTPS for any other host.
+2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` and `GOOGLE_ALLOWED_DOMAINS` in `.env`, then restart the app.
+3. A Google account signs in only if its email already exists in `users` and is active. Accounts are not created automatically, because each user needs a division and a role.
+
+Flow: `GET /api/auth/google` redirects to Google with a one-time `state` cookie. Google returns to `/api/auth/google/callback`, where the server checks the `state`, verifies the ID token (signature, audience, verified email, allowed domain), and issues the same JWT as password login. The browser receives it at `/#/sso`. Password login keeps working alongside.
 
 ## Deploy on a server (Docker)
 
@@ -85,6 +93,8 @@ All endpoints except login need `Authorization: Bearer <token>`.
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | POST | `/api/auth/login` | anyone | `{ email, password }` → `{ token, user }` |
+| GET | `/api/auth/providers` | anyone | `{ google: true/false }` |
+| GET | `/api/auth/google` | anyone | redirects to Google; returns via `/api/auth/google/callback` |
 | GET | `/api/auth/me` | any user | |
 | GET | `/api/categories` | any user | active letter categories with archive codes |
 | GET | `/api/documents?status=&limit=&offset=` | any user | own division only |
