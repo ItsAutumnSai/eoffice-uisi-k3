@@ -2,7 +2,7 @@ import { pool, withTransaction } from '../db.js';
 import { conflict, forbidden, notFound, unprocessable } from '../errors.js';
 import {
   allocateNumber,
-  formatArchiveNumber,
+  formatLetterNumber,
   markNumberUsed,
   releaseNumber,
 } from './archiveNumber.js';
@@ -166,25 +166,30 @@ export async function submitDocument(user, id, { now = new Date() } = {}) {
     requireStatus(doc, EDITABLE);
 
     const category = await findActiveCategory(conn, doc.category_id);
-    if (!category.archive_code) throw unprocessable('Kode arsip kategori belum dikonfigurasi');
+    if (!category.archive_code) throw unprocessable('Kode arsip kategori belum terdaftar');
 
-    let letterNumberId;
+    // A resubmission after a revision request keeps its slot; otherwise a slot is allocated.
+    let slot;
     let revisionNo;
-    let archiveNumber;
     let action;
     if (doc.status === 'REVISION_REQUESTED' && doc.letter_number_id) {
-      const [[number]] = await conn.query(`SELECT number FROM letter_numbers WHERE id = ?`, [doc.letter_number_id]);
-      letterNumberId = doc.letter_number_id;
+      const [[row]] = await conn.query(
+        `SELECT id, seq, period_year AS year, period_month AS month FROM letter_numbers WHERE id = ?`,
+        [doc.letter_number_id],
+      );
+      slot = row;
       revisionNo = doc.revision_no + 1;
-      archiveNumber = formatArchiveNumber(number.number, revisionNo);
       action = 'RESUBMIT';
     } else {
-      const number = await allocateNumber(conn, { divisionId: doc.division_id, divisionCode: doc.division_code, now });
-      letterNumberId = number.id;
+      slot = await allocateNumber(conn, { divisionId: doc.division_id, divisionCode: doc.division_code, now });
       revisionNo = 0;
-      archiveNumber = number.number;
       action = 'SUBMIT';
     }
+    const letterNumberId = slot.id;
+    const archiveNumber = formatLetterNumber({
+      seq: slot.seq, divisionCode: doc.division_code, archiveCode: category.archive_code,
+      year: slot.year, month: slot.month, revisionNo,
+    });
 
     await conn.query(
       `UPDATE documents
