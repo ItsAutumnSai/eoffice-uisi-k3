@@ -66,9 +66,12 @@ documentsRouter.get('/:id', async (req, res) => {
   res.json({ data: await documents.getDocument(req.user, documentId(req)) });
 });
 
-documentsRouter.get('/:id/logs', async (req, res) => {
+// FR-07: /history is the name used in the backlog; /logs is kept for existing clients.
+const history = async (req, res) => {
   res.json({ data: await documents.listDocumentLogs(req.user, documentId(req)) });
-});
+};
+documentsRouter.get('/:id/history', history);
+documentsRouter.get('/:id/logs', history);
 
 documentsRouter.patch('/:id', async (req, res) => {
   const doc = await documents.updateDocument(req.user, documentId(req), {
