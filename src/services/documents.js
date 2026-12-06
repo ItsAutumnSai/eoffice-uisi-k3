@@ -1,4 +1,5 @@
 import { pool, withTransaction } from '../db.js';
+import { APPROVAL_DENIED, isApprover } from '../rbac.js';
 import { conflict, forbidden, notFound, unprocessable } from '../errors.js';
 import {
   allocateNumber,
@@ -121,10 +122,9 @@ function requireAuthor(user, doc) {
   }
 }
 
+// Second line of defence behind the route middleware (also covers direct service calls).
 function requireHead(user) {
-  if (user.role !== 'HEAD') {
-    throw forbidden('Akses ditolak: Anda tidak memiliki wewenang persetujuan');
-  }
+  if (!isApprover(user)) throw forbidden(APPROVAL_DENIED);
 }
 
 function requireStatus(doc, allowed) {

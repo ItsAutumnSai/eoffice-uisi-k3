@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { HttpError, notFound } from '../errors.js';
 import * as documents from '../services/documents.js';
 import * as korin from '../services/korin.js';
+import { requireApprover } from '../rbac.js';
 
 const STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
@@ -110,12 +111,12 @@ documentsRouter.post('/:id/submit', async (req, res) => {
   res.json({ data: await documents.submitDocument(req.user, documentId(req)) });
 });
 
-documentsRouter.post('/:id/request-revision', async (req, res) => {
+documentsRouter.post('/:id/request-revision', requireApprover, async (req, res) => {
   const note = optionalString(req.body, 'note', { required: true });
   res.json({ data: await documents.requestRevision(req.user, documentId(req), { note }) });
 });
 
-documentsRouter.post('/:id/reject', async (req, res) => {
+documentsRouter.post('/:id/reject', requireApprover, async (req, res) => {
   const note = optionalString(req.body, 'note', { required: true });
   res.json({ data: await documents.rejectDocument(req.user, documentId(req), { note }) });
 });
@@ -125,6 +126,6 @@ documentsRouter.post('/:id/cancel', async (req, res) => {
   res.json({ data: await documents.cancelDocument(req.user, documentId(req), { note }) });
 });
 
-documentsRouter.post('/:id/approve', async (req, res) => {
+documentsRouter.post('/:id/approve', requireApprover, async (req, res) => {
   res.json({ data: await documents.approveDocument(req.user, documentId(req)) });
 });

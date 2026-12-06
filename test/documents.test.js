@@ -358,6 +358,62 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
   });
 
+  describe('FR-06 RBAC for approvals', () => {
+    const DENIED = 'Wewenang ditolak: Hanya Kepala Divisi yang dapat menyetujui surat';
+    const ACTIONS = [['approve', {}], ['reject', { note: 'x' }], ['request-revision', { note: 'x' }]];
+
+    test('staff (author or colleague) get 403 with the required message and nothing changes', async () => {
+      const doc = (await submit('kiStaff', (await draft('kiStaff', 'RBAC')).id)).body.data;
+      for (const who of ['kiStaff', 'kiStaff2']) {
+        for (const [action, body] of ACTIONS) {
+          const res = await api(who, 'POST', `/api/documents/${doc.id}/${action}`, body);
+          assert.equal(res.status, 403, `${who} ${action}`);
+          assert.equal(res.body.error, DENIED);
+        }
+      }
+      const after = (await api('kiStaff', 'GET', `/api/documents/${doc.id}`)).body.data;
+      assert.equal(after.status, 'SUBMITTED');
+      assert.equal((await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`)).status, 200, 'the head of the division can');
+    });
+
+    test('a head of another division cannot approve', async () => {
+      const doc = (await submit('kiStaff', (await draft('kiStaff', 'Bukan divisimu')).id)).body.data;
+      const res = await api('keuHead', 'POST', `/api/documents/${doc.id}/approve`);
+      assert.equal(res.status, 403);
+      assert.equal((await api('kiStaff', 'GET', `/api/documents/${doc.id}`)).body.data.status, 'SUBMITTED');
+      await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
+    });
+
+    test('Kepala Kemahasiswaan has no approval rights (until its own FR defines them)', async () => {
+      const [[staff]] = await pool.query(`SELECT division_id, password_hash FROM users WHERE email = 'ki.staf@uisi.test'`);
+      await pool.query(
+        `INSERT INTO users (division_id, name, email, password_hash, role) VALUES (?, 'Kepala Kemahasiswaan', 'kmhs.rbac@uisi.test', ?, 'STUDENT_AFFAIRS_HEAD')`,
+        [staff.division_id, staff.password_hash],
+      );
+      const { DUMMY_PASSWORD } = await import('../scripts/seed.js');
+      tokens.kmhs = (await api(null, 'POST', '/api/auth/login', { email: 'kmhs.rbac@uisi.test', password: DUMMY_PASSWORD })).body.token;
+      const doc = (await submit('kiStaff', (await draft('kiStaff', 'Untuk kemahasiswaan')).id)).body.data;
+      const res = await api('kmhs', 'POST', `/api/documents/${doc.id}/approve`);
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, DENIED);
+      await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
+    });
+
+    test('a role change applies immediately to an existing session', async () => {
+      const doc = (await submit('kiStaff', (await draft('kiStaff', 'Turun jabatan')).id)).body.data;
+      const headId = tokens.users.kiHead.id;
+      await pool.query(`UPDATE users SET role = 'STAFF' WHERE id = ?`, [headId]);
+      try {
+        const res = await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
+        assert.equal(res.status, 403);
+        assert.equal(res.body.error, DENIED);
+      } finally {
+        await pool.query(`UPDATE users SET role = 'HEAD' WHERE id = ?`, [headId]);
+      }
+      assert.equal((await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`)).status, 200);
+    });
+  });
+
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
       const { numberingPeriod } = await import('../src/services/archiveNumber.js');
