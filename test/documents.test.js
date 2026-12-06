@@ -31,10 +31,10 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
   const submit = (who, id) => api(who, 'POST', `/api/documents/${id}/submit`);
 
-  async function currentPeriodSuffix(code) {
-    const { numberingPeriod, formatBaseNumber } = await import('../src/services/archiveNumber.js');
-    const { year, month } = numberingPeriod();
-    return formatBaseNumber({ seq: 0, divisionCode: code, year, month }).slice(1); // "/KI/MM.YY"
+  // Expected letter number for this month, e.g. number('KI', 'UND', 5) -> "005/KI/UND/12.26".
+  async function letterNumber(divisionCode, archiveCode, seq) {
+    const { numberingPeriod, formatLetterNumber } = await import('../src/services/archiveNumber.js');
+    return formatLetterNumber({ seq, divisionCode, archiveCode, ...numberingPeriod() });
   }
 
   before(async () => {
@@ -124,28 +124,28 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
   });
 
   describe('FR-05 archive numbers', () => {
-    test('a number is generated on submit, sequential per division', async () => {
-      const suffix = await currentPeriodSuffix('KI');
+    test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
       const [[{ n }]] = await pool.query(
         `SELECT COUNT(*) AS n FROM letter_numbers l JOIN divisions d ON d.id = l.division_id WHERE d.code = 'KI'`,
       );
       const a = (await submit('kiStaff', (await draft('kiStaff')).id)).body.data;
-      const b = (await submit('kiStaff2', (await draft('kiStaff2')).id)).body.data;
-      assert.equal(a.archive_number, `${n + 1}${suffix}`);
-      assert.equal(b.archive_number, `${n + 2}${suffix}`);
+      const b = (await submit('kiStaff2', (await draft('kiStaff2', 'Keputusan', 'Surat Keputusan')).id)).body.data;
+      assert.equal(a.archive_number, await letterNumber('KI', 'UND', n + 1));
+      assert.equal(b.archive_number, await letterNumber('KI', 'SK', n + 2), 'categories share the sequence');
+      assert.equal(a.archive_code, 'UND');
       assert.equal(a.status, 'SUBMITTED');
     });
 
     test('a head of division gets the number when submitting their own document', async () => {
       const d = (await submit('kiHead', (await draft('kiHead', 'Dari kepala')).id)).body.data;
-      assert.match(d.archive_number, /^\d+\/KI\/\d{2}\.\d{2}$/);
+      assert.match(d.archive_number, /^\d{3}\/KI\/UND\/\d{2}\.\d{2}$/);
     });
 
     test('a category without an archive code blocks submission', async () => {
       const d = await draft('kiStaff', 'Memo', 'Memo Internal');
       const res = await submit('kiStaff', d.id);
       assert.equal(res.status, 422);
-      assert.equal(res.body.error, 'Kode arsip kategori belum dikonfigurasi');
+      assert.equal(res.body.error, 'Kode arsip kategori belum terdaftar');
       const after = (await api('kiStaff', 'GET', `/api/documents/${d.id}`)).body.data;
       assert.equal(after.status, 'DRAFT');
       assert.equal(after.archive_number, null);
@@ -188,6 +188,23 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.notEqual(again.archive_number, a.archive_number);
     });
 
+    test('a released number is reused with the archive code of the new letter', async () => {
+      const a = (await submit('kiStaff', (await draft('kiStaff', 'Undangan')).id)).body.data;
+      await api('kiStaff', 'POST', `/api/documents/${a.id}/cancel`);
+      const b = (await submit('kiStaff', (await draft('kiStaff', 'Tugas', 'Surat Tugas')).id)).body.data;
+      assert.equal(b.archive_number, a.archive_number.replace('/UND/', '/ST/'));
+    });
+
+    test('a revision may change the category; the number keeps its slot', async () => {
+      const d = await draft('kiStaff', 'Ganti kategori');
+      const first = (await submit('kiStaff', d.id)).body.data.archive_number;
+      await api('kiHead', 'POST', `/api/documents/${d.id}/request-revision`, { note: 'Kategori salah' });
+      const [[sk]] = await pool.query(`SELECT id FROM document_categories WHERE name = 'Surat Keputusan'`);
+      await api('kiStaff', 'PATCH', `/api/documents/${d.id}`, { category_id: sk.id });
+      const res = await submit('kiStaff', d.id);
+      assert.equal(res.body.data.archive_number, `${first.replace('/UND/', '/SK/')}/REV.1`);
+    });
+
     test('a cancelled document releases its number too', async () => {
       const a = (await submit('kiStaff', (await draft('kiStaff')).id)).body.data;
       await api('kiStaff', 'POST', `/api/documents/${a.id}/cancel`);
@@ -220,10 +237,10 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       const sub = async (u, now) =>
         (await documents.submitDocument(u, (await draft(u === ki ? 'kiStaff' : 'keuStaff')).id, { now })).archive_number;
 
-      assert.equal(await sub(ki, jan), '1/KI/01.31');
-      assert.equal(await sub(ki, jan), '2/KI/01.31');
-      assert.equal(await sub(keu, jan), '1/KEU/01.31');
-      assert.equal(await sub(ki, feb), '1/KI/02.31');
+      assert.equal(await sub(ki, jan), '001/KI/UND/01.31');
+      assert.equal(await sub(ki, jan), '002/KI/UND/01.31');
+      assert.equal(await sub(keu, jan), '001/KEU/UND/01.31');
+      assert.equal(await sub(ki, feb), '001/KI/UND/02.31');
     });
 
     test('concurrent submissions never get the same number', async () => {
@@ -252,7 +269,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
         /simulated failure/,
       );
       const doc = await documents.submitDocument(tokens.users.kiStaff, (await draft('kiStaff')).id, { now });
-      assert.equal(doc.archive_number, '1/KI/03.32');
+      assert.equal(doc.archive_number, '001/KI/UND/03.32');
     });
   });
 });

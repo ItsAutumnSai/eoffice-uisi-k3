@@ -13,7 +13,7 @@ const divisions = [
 ];
 
 // FR-05 dummy archive-code catalog. "Memo Internal" is deliberately left without
-// a code to exercise the "Kode arsip kategori belum dikonfigurasi" error.
+// a code to exercise the "Kode arsip kategori belum terdaftar" error.
 const categories = [
   { name: 'Surat Undangan', archive_code: 'UND' },
   { name: 'Surat Keputusan', archive_code: 'SK' },
