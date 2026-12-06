@@ -1,0 +1,791 @@
+// E-Office UISI frontend: login + division workspace (FR-10). Plain ES modules, no build step.
+// Routes (hash based): #/login, #/ (beranda), #/dokumen, #/dokumen/:id, #/dokumen/:id/edit, #/buat
+
+const root = document.getElementById('root');
+const TZ = 'Asia/Jakarta';
+const EDITABLE = ['DRAFT', 'REVISION_REQUESTED', 'REJECTED'];
+const CANCELLABLE = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
+const STATUS_LABEL = {
+  DRAFT: 'Draf',
+  SUBMITTED: 'Menunggu Persetujuan',
+  REVISION_REQUESTED: 'Perlu Revisi',
+  APPROVED: 'Disetujui',
+  REJECTED: 'Ditolak',
+  CANCELLED: 'Dibatalkan',
+};
+const ACTION_LABEL = {
+  CREATE: 'Draf dibuat',
+  UPDATE: 'Draf diperbarui',
+  SUBMIT: 'Diajukan untuk persetujuan',
+  RESUBMIT: 'Diajukan ulang setelah revisi',
+  REQUEST_REVISION: 'Dikembalikan untuk revisi',
+  REJECT: 'Ditolak',
+  CANCEL: 'Dibatalkan',
+  APPROVE: 'Disetujui',
+};
+
+// ---------- Icons (lucide, MIT) ----------
+const svg = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const I = {
+  mail: svg('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>'),
+  lock: svg('<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
+  eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  arrow: svg('<path d="M5 12h14M12 5l7 7-7 7"/>'),
+  arrowLeft: svg('<path d="M19 12H5M12 19l-7-7 7-7"/>'),
+  arrowUpRight: svg('<path d="M7 17 17 7M7 7h10v10"/>'),
+  alert: svg('<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>'),
+  x: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  file: svg('<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/>'),
+  filePlus: svg('<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>'),
+  grid: svg('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>'),
+  folder: svg('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
+  logout: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'),
+  clock: svg('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'),
+  search: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
+  menu: svg('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+  bold: svg('<path d="M6 12h9a4 4 0 0 1 0 8H6V4h8a4 4 0 0 1 0 8"/>'),
+  italic: svg('<path d="M19 4h-9M14 20H5M15 4 9 20"/>'),
+  heading: svg('<path d="M6 12h12M6 20V4M18 20V4"/>'),
+  list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  listOrdered: svg('<path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>'),
+  pilcrow: svg('<path d="M13 4v16M17 4v16M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/>'),
+  inbox: svg('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'),
+};
+const GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.1A6.6 6.6 0 0 1 5.5 12c0-.73.13-1.44.34-2.1V7.06H2.18A11 11 0 0 0 1 12c0 1.78.43 3.45 1.18 4.94l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.96 10.96 0 0 0 12 1 11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.3 9.14 5.38 12 5.38z"/></svg>`;
+
+// ---------- Helpers ----------
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const $ = (sel, el = root) => el.querySelector(sel);
+const $$ = (sel, el = root) => [...el.querySelectorAll(sel)];
+const initials = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+const roleLabel = (u) => (u.role === 'HEAD' ? `Kepala ${u.division_name}` : `Staf ${u.division_name}`);
+const parseDate = (v) => (v ? new Date(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(v) ? '' : 'Z')) : null);
+
+function fmtDate(v) {
+  const d = parseDate(v);
+  if (!d) return '—';
+  const date = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }).format(d);
+  const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ }).format(d);
+  return `${date}, ${time.replace(':', '.')}`;
+}
+function fmtLongDate(d = new Date()) {
+  return new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'long', year: 'numeric', timeZone: TZ }).format(d);
+}
+function hoursSince(v) {
+  const d = parseDate(v);
+  return d ? (Date.now() - d.getTime()) / 36e5 : 0;
+}
+function relTime(v) {
+  const h = hoursSince(v);
+  if (!v) return '';
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} menit lalu`;
+  if (h < 48) return `${Math.floor(h)} jam lalu`;
+  return `${Math.floor(h / 24)} hari lalu`;
+}
+const dayKey = (v) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(parseDate(v) ?? new Date());
+const isToday = (v) => !!v && dayKey(v) === dayKey(new Date().toISOString());
+const statusPill = (s) => `<span class="pill ${esc(s)}">${esc(STATUS_LABEL[s] ?? s)}</span>`;
+
+// Rich-text content is stored as HTML; only a small tag allowlist is ever rendered.
+const ALLOWED_TAGS = new Set(['P', 'DIV', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'H2', 'H3', 'UL', 'OL', 'LI', 'BLOCKQUOTE']);
+function sanitize(html) {
+  const doc = new DOMParser().parseFromString(`<body>${html ?? ''}</body>`, 'text/html');
+  const clean = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE) continue;
+      if (child.nodeType !== Node.ELEMENT_NODE || !ALLOWED_TAGS.has(child.tagName)) {
+        if (child.nodeType === Node.ELEMENT_NODE && !['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT'].includes(child.tagName)) {
+          clean(child);
+          child.replaceWith(...child.childNodes);
+        } else {
+          child.remove();
+        }
+        continue;
+      }
+      for (const attr of [...child.attributes]) child.removeAttribute(attr.name);
+      clean(child);
+    }
+  };
+  clean(doc.body);
+  return doc.body.innerHTML;
+}
+
+// ---------- Session + API ----------
+const store = {
+  get() {
+    try { return JSON.parse(localStorage.getItem('eoffice.session') || sessionStorage.getItem('eoffice.session') || 'null'); } catch { return null; }
+  },
+  set(session, remember) {
+    try {
+      (remember ? localStorage : sessionStorage).setItem('eoffice.session', JSON.stringify(session));
+    } catch { /* storage blocked: session lives in memory only */ }
+    memorySession = session;
+  },
+  clear() {
+    try { localStorage.removeItem('eoffice.session'); sessionStorage.removeItem('eoffice.session'); } catch { /* ignore */ }
+    memorySession = null;
+  },
+};
+let memorySession = store.get();
+
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (memorySession?.token) headers.Authorization = `Bearer ${memorySession.token}`;
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'Tidak dapat terhubung ke server. Periksa koneksi Anda.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/api/auth/login') {
+    store.clear();
+    go('#/login');
+    throw new ApiError(401, data.error || 'Sesi berakhir, silakan masuk kembali.');
+  }
+  if (!res.ok) throw new ApiError(res.status, data.error || `Terjadi kesalahan (${res.status})`);
+  return data;
+}
+
+let toastTimer;
+function toast(message, kind = '') {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = `toast ${kind}`;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+function go(hash) {
+  if (location.hash === hash) render();
+  else location.hash = hash;
+}
+
+// ---------- Login ----------
+function renderLogin() {
+  document.title = 'Masuk · E-Office UISI';
+  root.innerHTML = `
+  <div class="login">
+    <aside class="brand-panel">
+      <div class="logo">
+        <span class="logo-mark">UICI</span>
+        <div class="logo-text"><strong>E-Office UISI</strong><span>Workspace &amp; Workflow</span></div>
+      </div>
+      <div class="pitch">
+        <p class="eyebrow">PERSURATAN DIGITAL UISI</p>
+        <h1>Satu tempat untuk menyusun, menyetujui, dan mengarsipkan surat divisi.</h1>
+        <ul class="highlights">
+          <li><span class="tick">${I.check}</span>Workspace terpisah untuk setiap divisi</li>
+          <li><span class="tick">${I.check}</span>Nomor arsip otomatis saat surat diajukan</li>
+          <li><span class="tick">${I.check}</span>Persetujuan Kepala Divisi dalam satu antrean</li>
+        </ul>
+      </div>
+      <footer>© ${new Date().getFullYear()} Universitas Internasional Semen Indonesia</footer>
+    </aside>
+    <main class="login-main">
+      <section class="login-card" aria-labelledby="login-title">
+        <span class="logo-mark">UICI</span>
+        <p class="welcome">Selamat datang di</p>
+        <h2 id="login-title">E‑Office UISI</h2>
+        <p class="lead">Masuk untuk mengelola persuratan sesuai peran dan divisi Anda.</p>
+        <form class="login-form" novalidate>
+          <div class="alert" id="login-error" role="alert" hidden>
+            ${I.alert}<div><strong>Gagal masuk</strong><span id="login-error-text"></span></div>
+          </div>
+          <div class="field">
+            <label for="email">Email UISI</label>
+            <div class="input">${I.mail}<input id="email" name="email" type="email" autocomplete="username" placeholder="nama@uisi.ac.id" required></div>
+          </div>
+          <div class="field">
+            <label for="password">Kata sandi</label>
+            <div class="input">${I.lock}<input id="password" name="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
+              <button type="button" class="reveal" aria-pressed="false" aria-controls="password">${I.eye}<span>Tampilkan</span></button>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" name="remember" checked> Ingat saya di perangkat ini</label>
+          <button class="btn btn-primary btn-lg btn-block" type="submit"><span>Masuk</span>${I.arrow}</button>
+        </form>
+        <div class="divider">atau</div>
+        <button type="button" class="btn btn-google" id="google">${GOOGLE}Masuk dengan Google UISI</button>
+        <p class="login-help">Belum punya akun atau lupa kata sandi? Hubungi admin divisi Anda.</p>
+      </section>
+    </main>
+  </div>`;
+
+  const form = $('.login-form');
+  const errBox = $('#login-error');
+  const showError = (msg) => {
+    $('#login-error-text').textContent = ` ${msg}`;
+    errBox.hidden = false;
+    $$('.input', form).forEach((el) => el.classList.add('is-invalid'));
+  };
+  $('.reveal').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const input = $('#password');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.innerHTML = `${show ? I.eyeOff : I.eye}<span>${show ? 'Sembunyikan' : 'Tampilkan'}</span>`;
+  });
+  $('#google').addEventListener('click', () => toast('Masuk dengan Google UISI belum diaktifkan. Gunakan email dan kata sandi.'));
+  form.addEventListener('input', () => {
+    errBox.hidden = true;
+    $$('.input', form).forEach((el) => el.classList.remove('is-invalid'));
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = form.email.value.trim();
+    const password = form.password.value;
+    if (!email || !password) return showError('Email dan kata sandi wajib diisi.');
+    const btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span><span>Memproses…</span>';
+    try {
+      const { token, user } = await api('/api/auth/login', { method: 'POST', body: { email, password } });
+      store.set({ token, user }, form.remember.checked);
+      go('#/');
+    } catch (err) {
+      showError(err.message);
+      btn.disabled = false;
+      btn.innerHTML = `<span>Masuk</span>${I.arrow}`;
+    }
+  });
+  $('#email').focus();
+}
+
+// ---------- Workspace shell ----------
+function navItems(user) {
+  return [
+    { href: '#/buat', icon: I.filePlus, label: 'Buat Dokumen Baru', key: 'buat' },
+    { href: '#/', icon: I.grid, label: user.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: true },
+    { href: '#/dokumen', icon: I.folder, label: 'Dokumen Divisi', key: 'dokumen' },
+  ];
+}
+
+function renderShell({ active, crumb, head = '', body = '' }) {
+  const user = memorySession.user;
+  root.innerHTML = `
+  <div class="shell">
+    <aside class="sidebar" aria-label="Navigasi">
+      <div class="logo">
+        <span class="logo-mark">UICI</span>
+        <div class="logo-text"><strong>E-Office UISI</strong><span>Workspace &amp; Workflow</span></div>
+      </div>
+      <div class="side-block">
+        <div class="division-card"><strong>${esc(user.division_name)}</strong><span>${esc(roleLabel(user))}</span></div>
+        <label class="label" for="active-division">Divisi aktif</label>
+        <select class="select" id="active-division" disabled>
+          <option>${esc(user.division_name)} (${esc(user.division_code)})</option>
+        </select>
+        <p class="hint">Akun ini hanya mengakses workspace divisinya sendiri.</p>
+      </div>
+      <div class="menu-label">Menu</div>
+      <nav class="nav">
+        ${navItems(user).map((n) => `<a href="${n.href}" class="${n.key === active ? 'active' : ''}">${n.icon}<span>${n.label}</span>${n.badge ? '<span class="badge" id="nav-badge" hidden></span>' : ''}</a>`).join('')}
+      </nav>
+      <div class="side-foot">
+        <button type="button" id="logout">${I.logout}<span>Keluar</span></button>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <div class="crumbs">
+          <button class="btn btn-ghost menu-btn" type="button" aria-label="Buka menu">${I.menu}</button>
+          <span>Divisi ${esc(user.division_name)}</span><span>/</span><strong>${esc(crumb)}</strong>
+        </div>
+        <div class="user">
+          <span class="avatar">${esc(initials(user.name))}</span>
+          <div><strong>${esc(user.name)}</strong><span>${esc(roleLabel(user))}</span></div>
+        </div>
+      </header>
+      ${head}
+      <div class="content">${body}</div>
+    </div>
+  </div>`;
+  $('#logout').addEventListener('click', () => { store.clear(); go('#/login'); });
+  $('.menu-btn').addEventListener('click', () => $('.shell').classList.toggle('nav-open'));
+  loadBadge();
+}
+
+async function loadBadge() {
+  const user = memorySession.user;
+  try {
+    const status = user.role === 'HEAD' ? 'SUBMITTED' : 'REVISION_REQUESTED';
+    const { data } = await api(`/api/documents?status=${status}&limit=100`);
+    const n = user.role === 'HEAD' ? data.length : data.filter((d) => d.created_by === user.id).length;
+    const badge = document.getElementById('nav-badge');
+    if (badge && n > 0) { badge.textContent = n >= 100 ? '99+' : n; badge.hidden = false; }
+  } catch { /* badge is optional */ }
+}
+
+const pageHead = (title, subtitle, action = '') => `
+  <section class="page-head">
+    <div><h1>${title}</h1><p id="page-sub">${subtitle}</p></div>
+    ${action}
+  </section>`;
+const newDocButton = `<a class="btn btn-primary" href="#/buat">${I.plus}Buat Dokumen Baru</a>`;
+
+// ---------- Document list pages ----------
+// mode "queue": HEAD's approval queue; "mine": the user's own letters; "division": whole workspace.
+async function renderList(mode) {
+  const user = memorySession.user;
+  const cfg = {
+    queue: {
+      title: 'Dokumen menunggu tinjauan Anda', crumb: 'Beranda', active: 'home',
+      listTitle: 'Daftar dokumen menunggu tinjauan',
+      listSub: `Divisi ${user.division_name} · Hanya dokumen menunggu persetujuan.`,
+      emptyTitle: 'Tidak ada dokumen yang menunggu persetujuan',
+      emptyText: 'Saat ini belum ada surat yang perlu Anda tinjau. Dokumen yang menunggu persetujuan akan ditampilkan di sini.',
+    },
+    mine: {
+      title: 'Surat dan draf saya', crumb: 'Surat Saya', active: 'home',
+      listTitle: 'Pengajuan surat saya',
+      listSub: `Hanya surat milik ${user.name} di Divisi ${user.division_name}.`,
+      emptyTitle: 'Belum ada surat',
+      emptyText: 'Surat dan draf yang Anda buat akan muncul di sini. Mulai dengan membuat dokumen baru.',
+    },
+    division: {
+      title: 'Dokumen divisi', crumb: 'Dokumen Divisi', active: 'dokumen',
+      listTitle: `Workspace ${user.division_name}`,
+      listSub: 'Semua surat divisi Anda. Draf hanya terlihat oleh pembuatnya.',
+      emptyTitle: 'Belum ada dokumen di divisi ini',
+      emptyText: 'Dokumen yang dibuat oleh anggota divisi akan muncul di sini.',
+    },
+  }[mode];
+
+  const tabs = mode === 'division'
+    ? [['all', 'Semua'], ['SUBMITTED', 'Menunggu'], ['REVISION_REQUESTED', 'Revisi'], ['APPROVED', 'Disetujui'], ['DRAFT', 'Draf']]
+    : [['all', 'Semua'], ['today', 'Masuk hari ini'], ['overdue', 'Lewat 24 jam']];
+
+  renderShell({
+    active: cfg.active,
+    crumb: cfg.crumb,
+    head: pageHead(esc(cfg.title), 'Memuat data…', newDocButton),
+    body: `
+      <div class="alert" id="load-error" role="alert" hidden>${I.x}<div><strong>Terjadi kesalahan saat memuat data dari server</strong><span id="load-error-text"></span></div></div>
+      <section class="stats" id="stats">${[1, 2, 3, 4].map(() => '<div class="stat"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:30%;height:28px;margin:10px 0"></div><div class="skeleton" style="width:70%"></div></div>').join('')}</section>
+      <section class="card">
+        <div class="card-head">
+          <div><h2>${esc(cfg.listTitle)}</h2><p>${esc(cfg.listSub)}</p></div>
+          <div class="tools">
+            <div class="tabs" role="tablist">${tabs.map(([k, l], i) => `<button type="button" role="tab" data-tab="${k}" class="${i === 0 ? 'on' : ''}">${l} <span data-count="${k}">—</span></button>`).join('')}</div>
+            <div class="input search">${I.search}<input type="search" placeholder="Cari judul atau pembuat surat" aria-label="Cari"></div>
+            <label class="sort">Urutkan
+              <select class="select"><option value="newest">Terbaru</option><option value="oldest">Terlama dulu</option></select>
+            </label>
+          </div>
+        </div>
+        <div id="list"><div class="state"><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:40%"></div></div></div>
+        <div class="card-foot"><span id="list-foot">Memuat…</span>${mode !== 'division' ? `<a class="link" href="#/dokumen">Lihat semua dokumen divisi ${I.arrowUpRight}</a>` : ''}</div>
+      </section>`,
+  });
+  if (mode === 'queue') $('.sort select').value = 'oldest';
+
+  let docs = [];
+  let stats = {};
+  const state = { tab: 'all', q: '', sort: $('.sort select').value };
+
+  const dateOf = (d) => d.submitted_at || d.updated_at;
+  const matchTab = (d, tab) => {
+    if (tab === 'all') return true;
+    if (tab === 'today') return isToday(dateOf(d));
+    if (tab === 'overdue') return d.status === 'SUBMITTED' && hoursSince(d.submitted_at) > 24;
+    return d.status === tab;
+  };
+
+  function draw() {
+    const q = state.q.toLowerCase();
+    let rows = docs.filter((d) => matchTab(d, state.tab))
+      .filter((d) => !q || d.title.toLowerCase().includes(q) || d.created_by_name.toLowerCase().includes(q) || (d.archive_number ?? '').toLowerCase().includes(q));
+    rows = rows.sort((a, b) => (parseDate(dateOf(a)) - parseDate(dateOf(b))) * (state.sort === 'oldest' ? 1 : -1));
+    for (const [k] of tabs) {
+      const el = $(`[data-count="${k}"]`);
+      if (el) el.textContent = docs.filter((d) => matchTab(d, k)).length;
+    }
+    const list = $('#list');
+    if (!docs.length) {
+      list.innerHTML = `<div class="state"><div class="ic">${I.inbox}</div><h3>${esc(cfg.emptyTitle)}</h3><p>${esc(cfg.emptyText)}</p>
+        ${mode === 'queue' ? '<span class="pill ok-chip">Antrean persetujuan kosong</span>' : `<a class="btn btn-primary" href="#/buat">${I.plus}Buat Dokumen Baru</a>`}</div>`;
+    } else if (!rows.length) {
+      list.innerHTML = `<div class="state"><div class="ic">${I.search}</div><h3>Tidak ada hasil</h3><p>Tidak ada dokumen yang cocok dengan filter atau pencarian Anda.</p></div>`;
+    } else {
+      list.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Nomor Surat</th><th>Judul/Perihal</th><th>Pembuat</th><th>Tanggal Pengajuan</th><th>Status</th></tr></thead>
+        <tbody>${rows.map((d) => `
+          <tr data-id="${d.id}" tabindex="0">
+            <td class="doc-no ${d.archive_number ? '' : 'pending'}">${esc(d.archive_number ?? 'Belum diberikan')}</td>
+            <td class="doc-title"><strong>${esc(d.title)}</strong><span>${esc(d.category_name)}</span></td>
+            <td><div class="person"><span class="avatar soft">${esc(initials(d.created_by_name))}</span><div>${esc(d.created_by_name)}<div class="sub">Divisi ${esc(d.division_name)}</div></div></div></td>
+            <td>${d.submitted_at ? `${esc(fmtDate(d.submitted_at))}<div class="sub">${esc(relTime(d.submitted_at))}</div>` : `<span class="sub">Belum diajukan</span>`}</td>
+            <td>${statusPill(d.status)}${d.status === 'SUBMITTED' && hoursSince(d.submitted_at) > 24 ? `<div class="overdue">${I.clock}Lewat 24 jam</div>` : ''}</td>
+          </tr>`).join('')}</tbody></table></div>`;
+      $$('tbody tr', list).forEach((tr) => {
+        const open = () => go(`#/dokumen/${tr.dataset.id}`);
+        tr.addEventListener('click', open);
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+      });
+    }
+    $('#list-foot').textContent = `Menampilkan ${rows.length} dari ${docs.length} dokumen`;
+  }
+
+  function drawStats() {
+    const cards = [
+      [mode === 'queue' ? 'Menunggu persetujuan' : 'Menunggu persetujuan', stats.pending, mode === 'queue' ? `Divisi ${user.division_name}` : 'surat yang sedang ditinjau'],
+      ['Lewat 24 jam', stats.overdue, 'menunggu tindak lanjut', true],
+      [mode === 'mine' ? 'Perlu revisi' : 'Masuk hari ini', mode === 'mine' ? stats.revision : stats.today, mode === 'mine' ? 'dikembalikan oleh kepala divisi' : 'diajukan hari ini'],
+      ['Selesai diproses', stats.approved, 'sudah bernomor dan disetujui'],
+    ];
+    $('#stats').innerHTML = cards.map(([k, v, d, warn]) => `
+      <div class="stat"><div class="k">${warn ? I.clock : ''}${esc(k)}</div><div class="v ${warn && v ? 'alert-v' : ''}">${v ?? '—'}</div><div class="d">${esc(d)}</div></div>`).join('');
+  }
+
+  async function load() {
+    $('#load-error').hidden = true;
+    try {
+      if (mode === 'queue') {
+        const [pending, approved] = await Promise.all([
+          api('/api/documents?status=SUBMITTED&limit=100'),
+          api('/api/documents?status=APPROVED&limit=100'),
+        ]);
+        docs = pending.data;
+        stats = {
+          pending: docs.length,
+          overdue: docs.filter((d) => hoursSince(d.submitted_at) > 24).length,
+          today: docs.filter((d) => isToday(d.submitted_at)).length,
+          approved: approved.data.length >= 100 ? '100+' : approved.data.length,
+        };
+        $('#page-sub').textContent = `${docs.length} dokumen menunggu persetujuan · Divisi ${user.division_name}.`;
+      } else {
+        const all = (await api('/api/documents?limit=100')).data;
+        docs = mode === 'mine' ? all.filter((d) => d.created_by === user.id) : all;
+        const pending = docs.filter((d) => d.status === 'SUBMITTED');
+        stats = {
+          pending: pending.length,
+          overdue: pending.filter((d) => hoursSince(d.submitted_at) > 24).length,
+          today: docs.filter((d) => isToday(d.submitted_at)).length,
+          revision: docs.filter((d) => d.status === 'REVISION_REQUESTED').length,
+          approved: docs.filter((d) => d.status === 'APPROVED').length,
+        };
+        $('#page-sub').textContent = mode === 'mine'
+          ? `Buat surat di Divisi ${user.division_name}, simpan draf, lalu ajukan ke Kepala Divisi.`
+          : `${docs.length} dokumen di workspace Divisi ${user.division_name}.`;
+      }
+      drawStats();
+      draw();
+    } catch (err) {
+      if (err.status === 401) return;
+      $('#page-sub').textContent = 'Data belum dapat ditampilkan. Silakan muat ulang.';
+      $('#load-error-text').textContent = ` ${err.message}`;
+      $('#load-error').hidden = false;
+      stats = {};
+      drawStats();
+      $$('[data-count]').forEach((el) => { el.textContent = '—'; });
+      $('#list').innerHTML = `<div class="state error"><div class="ic">${I.x}</div><h3>Gagal memuat dokumen</h3>
+        <p>Kami belum dapat mengambil data dari server. Silakan muat ulang untuk mencoba kembali.</p>
+        <button class="btn btn-primary" type="button" id="retry">${I.arrow}Muat ulang</button></div>`;
+      $('#list-foot').textContent = 'Data belum tersedia';
+      $('#retry').addEventListener('click', load);
+    }
+  }
+
+  $('.tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    state.tab = b.dataset.tab;
+    $$('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    draw();
+  });
+  $('.search input').addEventListener('input', (e) => { state.q = e.target.value.trim(); if (docs.length) draw(); });
+  $('.sort select').addEventListener('change', (e) => { state.sort = e.target.value; if (docs.length) draw(); });
+  await load();
+}
+
+// ---------- Paper (letter preview / editor) ----------
+function paper(doc, { editable = false, categoryName = '' } = {}) {
+  const user = memorySession.user;
+  const number = doc.archive_number ?? (doc.status === 'DRAFT' || !doc.status ? 'Belum diberikan — Draf' : 'Belum diberikan');
+  const dari = doc.division_name ?? user.division_name;
+  return `
+  <article class="paper">
+    <header class="kop">
+      <span class="logo-mark">UICI</span>
+      <div>YAYASAN SEMEN INDONESIA<small>Universitas Internasional Semen Indonesia</small></div>
+    </header>
+    <p class="title" id="paper-title">${esc(categoryName || doc.category_name || 'Surat')}</p>
+    <p class="number">Nomor: ${esc(number)}</p>
+    <div class="meta">
+      <span>Dari</span><span>:</span><span>Divisi ${esc(dari)}</span>
+      <span>Perihal</span><span>:</span><span id="paper-perihal">${esc(doc.title || '—')}</span>
+      <span>Tanggal</span><span>:</span><span>${esc(fmtLongDate(parseDate(doc.submitted_at) ?? new Date()))}</span>
+    </div>
+    <div class="letter-body" id="paper-content" ${editable ? 'contenteditable="true" data-placeholder="Tuliskan isi surat Anda di sini…" role="textbox" aria-multiline="true" aria-label="Isi surat"' : ''}>${sanitize(doc.content)}</div>
+    <p class="foot">UISI · ${esc(categoryName || doc.category_name || 'Surat')}</p>
+  </article>`;
+}
+
+// ---------- Document detail / review ----------
+async function renderDetail(id) {
+  const user = memorySession.user;
+  renderShell({ active: 'dokumen', crumb: 'Detail Dokumen', body: '<div class="card"><div class="state"><div class="skeleton" style="width:50%"></div></div></div>' });
+  let doc;
+  let logs = [];
+  try {
+    [{ data: doc }, { data: logs }] = await Promise.all([api(`/api/documents/${id}`), api(`/api/documents/${id}/logs`)]);
+  } catch (err) {
+    if (err.status === 401) return;
+    $('.content').innerHTML = `<div class="card"><div class="state error"><div class="ic">${I.x}</div>
+      <h3>${err.status === 404 ? 'Dokumen tidak ditemukan' : 'Gagal memuat dokumen'}</h3>
+      <p>${err.status === 404 ? 'Dokumen tidak ada atau berada di luar workspace divisi Anda.' : esc(err.message)}</p>
+      <a class="btn" href="#/">${I.arrowLeft}Kembali ke beranda</a></div></div>`;
+    return;
+  }
+
+  const isHead = user.role === 'HEAD' && doc.division_id === user.division_id;
+  const isAuthor = doc.created_by === user.id;
+  const reviewing = isHead && doc.status === 'SUBMITTED';
+  const lastNote = [...logs].reverse().find((l) => l.note && ['REQUEST_REVISION', 'REJECT'].includes(l.action_type));
+  const crumb = reviewing ? 'Review dan Persetujuan' : 'Detail Dokumen';
+  $('.crumbs strong').textContent = crumb;
+  document.title = `${doc.title} · E-Office UISI`;
+
+  const head = pageHead(reviewing ? 'Review dan Persetujuan' : esc(doc.title),
+    reviewing ? 'Tinjau isi surat, lalu setujui atau kembalikan untuk revisi.' : `${esc(STATUS_LABEL[doc.status])} · ${esc(doc.category_name)}`);
+  $('.content').insertAdjacentHTML('beforebegin', head);
+
+  const actions = [];
+  if (reviewing) {
+    actions.push(`
+      <div class="panel"><h3>Keputusan persetujuan</h3><div class="body">
+        <div class="field"><label for="note">Catatan review</label>
+          <textarea class="textarea" id="note" placeholder="Wajib diisi untuk meminta revisi atau menolak"></textarea></div>
+        <button class="btn btn-primary btn-block" data-act="approve">Setujui Dokumen</button>
+        <button class="btn btn-block" data-act="request-revision">Kembalikan untuk Revisi</button>
+        <button class="btn btn-outline-danger btn-block" data-act="reject">Tolak Dokumen</button>
+        <p class="hint">Persetujuan mengunci nomor ${esc(doc.archive_number)} secara permanen.</p>
+      </div></div>`);
+  }
+  if (isAuthor && (EDITABLE.includes(doc.status) || CANCELLABLE.includes(doc.status))) {
+    actions.push(`
+      <div class="panel"><h3>Tindakan</h3><div class="body">
+        ${EDITABLE.includes(doc.status) ? `<a class="btn btn-block" href="#/dokumen/${doc.id}/edit">Edit dokumen</a>
+          <button class="btn btn-primary btn-block" data-act="submit">${doc.status === 'REVISION_REQUESTED' ? 'Ajukan ulang' : 'Ajukan persetujuan'}</button>` : ''}
+        ${CANCELLABLE.includes(doc.status) ? '<button class="btn btn-outline-danger btn-block" data-act="cancel">Batalkan dokumen</button>' : ''}
+        <p class="hint">${doc.status === 'SUBMITTED' ? 'Membatalkan akan mengembalikan nomor surat ke pool.' : 'Nomor surat diberikan saat dokumen diajukan.'}</p>
+      </div></div>`);
+  }
+
+  $('.content').innerHTML = `
+    <div><a class="btn btn-sm" href="${isHead ? '#/' : '#/dokumen'}">${I.arrowLeft}Kembali</a></div>
+    ${lastNote && ['REVISION_REQUESTED', 'REJECTED'].includes(doc.status) ? `<div class="note-box"><strong>${esc(ACTION_LABEL[lastNote.action_type])} oleh ${esc(lastNote.user_name)}:</strong> ${esc(lastNote.note)}</div>` : ''}
+    <div class="split">
+      <section class="card">
+        <div class="preview-head"><div><strong>Pratinjau dokumen</strong><span class="sub">${esc(doc.archive_number ?? 'Belum bernomor')} · ${esc(doc.category_name)}</span></div><span class="chip">A4 · ${esc(doc.category_name)}</span></div>
+        <div class="paper-wrap">${paper(doc)}</div>
+      </section>
+      <aside class="side-stack">
+        <div class="panel"><h3>Informasi pengajuan</h3><div class="body">
+          <div>${statusPill(doc.status)}</div>
+          <div class="kv"><div class="k">Nomor surat</div><div class="v">${esc(doc.archive_number ?? 'Belum diberikan')}</div></div>
+          <div class="kv"><div class="k">Pembuat</div><div class="v">${esc(doc.created_by_name)}</div></div>
+          <div class="kv"><div class="k">Divisi pemilik</div><div class="v">${esc(doc.division_name)}</div></div>
+          <div class="kv"><div class="k">Tanggal pengajuan</div><div class="v">${esc(fmtDate(doc.submitted_at))}</div></div>
+        </div></div>
+        ${actions.join('')}
+        <div class="panel"><h3>Riwayat</h3><div class="body">
+          <ul class="timeline">${logs.map((l) => `<li><strong>${esc(ACTION_LABEL[l.action_type] ?? l.action_type)}</strong><span class="sub">${esc(l.user_name)} · ${esc(fmtDate(l.created_at))}</span>${l.note ? `<span>“${esc(l.note)}”</span>` : ''}</li>`).join('') || '<li class="sub">Belum ada riwayat</li>'}</ul>
+        </div></div>
+      </aside>
+    </div>`;
+
+  $$('[data-act]').forEach((btn) => btn.addEventListener('click', async () => {
+    const act = btn.dataset.act;
+    const note = $('#note')?.value.trim();
+    if ((act === 'request-revision' || act === 'reject') && !note) {
+      toast('Isi catatan review terlebih dahulu.', 'error');
+      $('#note').focus();
+      return;
+    }
+    if (act === 'cancel' && !confirm('Batalkan dokumen ini? Nomor surat (jika ada) akan dikembalikan ke pool.')) return;
+    if (act === 'reject' && !confirm('Tolak dokumen ini? Nomor surat akan dikembalikan ke pool.')) return;
+    $$('[data-act]').forEach((b) => { b.disabled = true; });
+    try {
+      const body = act === 'request-revision' || act === 'reject' ? { note } : undefined;
+      const { data } = await api(`/api/documents/${doc.id}/${act}`, { method: 'POST', body: body ?? {} });
+      const msg = {
+        approve: `Dokumen disetujui. Nomor ${data.archive_number} telah final.`,
+        'request-revision': 'Dokumen dikembalikan untuk revisi.',
+        reject: 'Dokumen ditolak.',
+        cancel: 'Dokumen dibatalkan.',
+        submit: `Dokumen diajukan dengan nomor ${data.archive_number}.`,
+      }[act];
+      toast(msg);
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+      $$('[data-act]').forEach((b) => { b.disabled = false; });
+    }
+  }));
+}
+
+// ---------- Editor (create / edit) ----------
+async function renderEditor(id) {
+  const user = memorySession.user;
+  renderShell({
+    active: 'buat',
+    crumb: id ? 'Edit Dokumen' : 'Buat Dokumen Baru',
+    head: pageHead(id ? 'Edit Dokumen' : 'Buat Dokumen Baru', `Susun surat untuk Divisi ${esc(user.division_name)}, simpan draf, lalu ajukan.`, '<span class="pill" id="save-state">Belum disimpan</span>'),
+    body: '<div class="card"><div class="state"><div class="skeleton" style="width:50%"></div></div></div>',
+  });
+
+  let categories;
+  let doc = { title: '', content: '', status: 'DRAFT', category_id: null };
+  try {
+    const [cats, existing] = await Promise.all([api('/api/categories'), id ? api(`/api/documents/${id}`) : null]);
+    categories = cats.data;
+    if (existing) doc = existing.data;
+  } catch (err) {
+    if (err.status === 401) return;
+    $('.content').innerHTML = `<div class="card"><div class="state error"><div class="ic">${I.x}</div><h3>Gagal memuat editor</h3><p>${esc(err.message)}</p><a class="btn" href="#/">${I.arrowLeft}Kembali</a></div></div>`;
+    return;
+  }
+  if (id && (doc.created_by !== user.id || !EDITABLE.includes(doc.status))) {
+    toast('Dokumen ini tidak dapat diedit.', 'error');
+    go(`#/dokumen/${id}`);
+    return;
+  }
+  if (id) $('#save-state').textContent = 'Tersimpan';
+
+  const catName = () => categories.find((c) => c.id === Number($('#category').value))?.name ?? '';
+  $('.content').innerHTML = `
+    <div class="split">
+      <section class="card">
+        <div class="preview-head"><div><strong>Editor lembar surat</strong><span class="sub">Isi kolom berlatar kuning langsung pada kertas.</span></div><span class="chip">A4 · Potret</span></div>
+        <div class="toolbar" role="toolbar" aria-label="Format teks">
+          <button type="button" data-cmd="formatBlock" data-val="P" title="Paragraf">${I.pilcrow}</button>
+          <span class="sep"></span>
+          <button type="button" data-cmd="bold" title="Tebal">${I.bold}</button>
+          <button type="button" data-cmd="italic" title="Miring">${I.italic}</button>
+          <button type="button" data-cmd="formatBlock" data-val="H3" title="Judul">${I.heading}</button>
+          <button type="button" data-cmd="insertUnorderedList" title="Daftar berpoin">${I.list}</button>
+          <button type="button" data-cmd="insertOrderedList" title="Daftar bernomor">${I.listOrdered}</button>
+        </div>
+        <div class="paper-wrap">${paper(doc, { editable: true, categoryName: categories.find((c) => c.id === doc.category_id)?.name })}</div>
+        <div class="panel-foot"><span>Format mengikuti kop surat UISI · isi dapat memanjang</span><span id="word-count">0 kata</span></div>
+      </section>
+      <aside class="side-stack">
+        <div class="panel"><h3>Informasi dokumen</h3><div class="body">
+          <div class="field"><label for="title">Perihal <span class="req">*</span></label>
+            <input class="text-input" id="title" maxlength="255" placeholder="Contoh: Undangan rapat koordinasi" value="${esc(doc.title)}"></div>
+          <div class="field"><label for="category">Kategori Kode Arsip <span class="req">*</span></label>
+            <select class="select" id="category">
+              <option value="">Pilih kategori</option>
+              ${categories.map((c) => `<option value="${c.id}" ${c.id === doc.category_id ? 'selected' : ''}>${esc(c.name)}${c.archive_code ? ` (${esc(c.archive_code)})` : ' — kode belum diatur'}</option>`).join('')}
+            </select></div>
+          <div class="field"><label for="division">Divisi pemilik surat <span class="req">*</span></label>
+            <select class="select" id="division" disabled><option>Divisi ${esc(user.division_name)}</option></select>
+            <p class="hint">Surat hanya dapat dibuat untuk divisi akun Anda.</p></div>
+        </div></div>
+        <div class="panel"><h3>Ringkasan draf</h3><div class="body">
+          <div class="kv"><div class="k">Status</div><div class="v">${statusPill(doc.status)}</div></div>
+          <div class="kv"><div class="k">Pembuat</div><div class="v">${esc(user.name)}</div></div>
+          <div class="kv"><div class="k">Nomor surat</div><div class="v">${esc(doc.archive_number ?? 'Diberikan saat diajukan')}</div></div>
+          <button class="btn btn-block" id="save" type="button">Simpan Draf</button>
+          <button class="btn btn-primary btn-block" id="submit" type="button">${doc.status === 'REVISION_REQUESTED' ? 'Ajukan ulang' : 'Ajukan persetujuan'}</button>
+          <p class="hint">Nomor arsip resmi dibuat otomatis saat surat diajukan ke Kepala Divisi.</p>
+        </div></div>
+      </aside>
+    </div>`;
+
+  const content = $('#paper-content');
+  const markDirty = () => { $('#save-state').textContent = 'Belum disimpan'; };
+  const countWords = () => {
+    const n = (content.innerText.trim().match(/\S+/g) || []).length;
+    $('#word-count').textContent = `${n} kata`;
+  };
+  countWords();
+  content.addEventListener('input', () => { countWords(); markDirty(); });
+  $('#title').addEventListener('input', (e) => { $('#paper-perihal').textContent = e.target.value || '—'; markDirty(); });
+  $('#category').addEventListener('change', () => { $('#paper-title').textContent = catName() || 'Surat'; markDirty(); });
+  $$('.toolbar button').forEach((b) => b.addEventListener('mousedown', (e) => {
+    e.preventDefault(); // keep the caret in the paper
+    content.focus();
+    document.execCommand(b.dataset.cmd, false, b.dataset.val ?? null);
+    markDirty();
+  }));
+
+  async function save() {
+    const title = $('#title').value.trim();
+    const categoryId = Number($('#category').value);
+    if (!title) { toast('Perihal wajib diisi.', 'error'); $('#title').focus(); return null; }
+    if (!categoryId) { toast('Pilih kategori kode arsip.', 'error'); $('#category').focus(); return null; }
+    const body = { title, category_id: categoryId, content: sanitize(content.innerHTML) };
+    const { data } = doc.id
+      ? await api(`/api/documents/${doc.id}`, { method: 'PATCH', body })
+      : await api('/api/documents', { method: 'POST', body });
+    doc = data;
+    $('#save-state').textContent = 'Tersimpan';
+    if (!id) history.replaceState(null, '', `#/dokumen/${doc.id}/edit`);
+    return doc;
+  }
+  const busy = (on) => { $('#save').disabled = on; $('#submit').disabled = on; };
+  $('#save').addEventListener('click', async () => {
+    busy(true);
+    try { if (await save()) toast('Draf tersimpan.'); } catch (err) { toast(err.message, 'error'); }
+    busy(false);
+  });
+  $('#submit').addEventListener('click', async () => {
+    busy(true);
+    try {
+      if (!(await save())) return;
+      const { data } = await api(`/api/documents/${doc.id}/submit`, { method: 'POST', body: {} });
+      toast(`Dokumen diajukan dengan nomor ${data.archive_number}.`);
+      go(`#/dokumen/${doc.id}`);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      busy(false);
+    }
+  });
+  $('#title').focus();
+}
+
+// ---------- Router ----------
+async function render() {
+  const hash = location.hash || '#/';
+  if (!memorySession?.token) {
+    if (hash !== '#/login') { location.hash = '#/login'; return; }
+    renderLogin();
+    return;
+  }
+  if (hash === '#/login') { location.hash = '#/'; return; }
+  document.title = 'E-Office UISI';
+  window.scrollTo(0, 0);
+  let m;
+  if (hash === '#/' || hash === '#') return renderList(memorySession.user.role === 'HEAD' ? 'queue' : 'mine');
+  if (hash === '#/dokumen') return renderList('division');
+  if (hash === '#/buat') return renderEditor(null);
+  if ((m = hash.match(/^#\/dokumen\/(\d+)\/edit$/))) return renderEditor(Number(m[1]));
+  if ((m = hash.match(/^#\/dokumen\/(\d+)$/))) return renderDetail(Number(m[1]));
+  location.hash = '#/';
+}
+
+window.addEventListener('hashchange', render);
+
+// Refresh the cached profile so division/role changes made by an admin apply on reload.
+if (memorySession?.token) {
+  api('/api/auth/me')
+    .then(({ user }) => { memorySession = { ...memorySession, user }; })
+    .catch(() => {})
+    .finally(render);
+} else {
+  render();
+}
