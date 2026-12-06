@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import AppShell from './components/AppShell.vue';
+import AdminView from './views/AdminView.vue';
 import { useSession } from './stores/session';
 import { useUi } from './stores/ui';
 import DocumentDetailView from './views/DocumentDetailView.vue';
@@ -41,6 +42,8 @@ export const router = createRouter({
           meta: { nav: 'buat', crumb: 'Edit Dokumen', editor: true },
         },
         { path: 'korin', component: KorinInboxView, meta: { nav: 'korin', crumb: 'Kotak Masuk KORIN' } },
+        { path: 'admin', component: AdminView, props: { tab: 'users' }, meta: { nav: 'admin', admin: true, crumb: 'Admin · Pengguna' } },
+        { path: 'admin/divisi', component: AdminView, props: { tab: 'divisions' }, meta: { nav: 'admin', admin: true, crumb: 'Admin · Divisi' } },
       ],
     },
     { path: '/:rest(.*)*', redirect: '/' },
