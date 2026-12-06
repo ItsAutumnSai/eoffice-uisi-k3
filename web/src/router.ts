@@ -4,6 +4,7 @@ import { useSession } from './stores/session';
 import { useUi } from './stores/ui';
 import DocumentDetailView from './views/DocumentDetailView.vue';
 import DocumentListView from './views/DocumentListView.vue';
+import EditorView from './views/EditorView.vue';
 import KorinInboxView from './views/KorinInboxView.vue';
 import LoginView from './views/LoginView.vue';
 import SsoView from './views/SsoView.vue';
@@ -31,6 +32,13 @@ export const router = createRouter({
           component: DocumentDetailView,
           props: (route) => ({ id: Number(route.params.id) }),
           meta: { nav: 'dokumen', crumb: 'Detail Dokumen' },
+        },
+        { path: 'buat', component: EditorView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true } },
+        {
+          path: 'dokumen/:id(\\d+)/edit',
+          component: EditorView,
+          props: (route) => ({ id: Number(route.params.id) }),
+          meta: { nav: 'buat', crumb: 'Edit Dokumen', editor: true },
         },
         { path: 'korin', component: KorinInboxView, meta: { nav: 'korin', crumb: 'Kotak Masuk KORIN' } },
       ],

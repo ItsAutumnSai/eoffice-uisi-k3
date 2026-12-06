@@ -404,3 +404,10 @@ tr.unread strong { font-weight: 700; }
   .paper .meta { grid-template-columns: 90px 10px 1fr; }
 }
 .google-logo { display: inline-flex; }
+
+/* TipTap editor (FR-09) */
+.toolbar button.on { background: var(--field); color: var(--ink); }
+.paper .letter-body .ProseMirror { min-height: 280px; outline: 1px dashed transparent; border-radius: 2px; padding: 4px 6px; margin: -4px -6px; background: #fffdf3; }
+.paper .letter-body .ProseMirror-focused { outline-color: #d4b106; }
+.paper .letter-body.is-invalid .ProseMirror { background: var(--brand-soft); }
+.paper .letter-body p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #9ca3af; float: left; height: 0; pointer-events: none; }

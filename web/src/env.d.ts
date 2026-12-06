@@ -11,5 +11,7 @@ declare module 'vue-router' {
     nav?: 'home' | 'buat' | 'dokumen' | 'korin' | 'admin';
     /** Default breadcrumb; a page may change it (see stores/ui). */
     crumb?: string;
+    /** Both editor routes share one view instance, so saving a new draft keeps the editor. */
+    editor?: boolean;
   }
 }

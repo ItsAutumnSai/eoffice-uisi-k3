@@ -95,7 +95,7 @@ function logout() {
           </div>
         </div>
       </header>
-      <RouterView :key="route.fullPath" />
+      <RouterView :key="route.meta.editor ? 'editor' : route.fullPath" />
     </div>
   </div>
 </template>
