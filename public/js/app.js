@@ -326,7 +326,7 @@ function renderShell({ active, crumb, head = '', body = '' }) {
         </div>
         <div class="user">
           <span class="avatar">${esc(initials(user.name))}</span>
-          <div><strong>${esc(user.name)}</strong><span>${esc(roleLabel(user))}</span></div>
+          <div><strong>${esc(user.name)}</strong><span class="user-email">${esc(user.email)}</span><span>${esc(ROLE_LABEL[user.role] ?? user.role)} · Divisi ${esc(user.division_name)}</span></div>
         </div>
       </header>
       ${head}
@@ -565,8 +565,8 @@ async function renderDetail(id) {
   } catch (err) {
     if (err.status === 401) return;
     $('.content').innerHTML = `<div class="card"><div class="state error"><div class="ic">${I.x}</div>
-      <h3>${err.status === 404 ? 'Dokumen tidak ditemukan' : 'Gagal memuat dokumen'}</h3>
-      <p>${err.status === 404 ? 'Dokumen tidak ada atau berada di luar workspace divisi Anda.' : esc(err.message)}</p>
+      <h3>${{ 403: 'Akses Ditolak', 404: 'Dokumen tidak ditemukan' }[err.status] ?? 'Gagal memuat dokumen'}</h3>
+      <p>${err.status === 404 ? 'Dokumen dengan nomor ID ini tidak ada.' : esc(err.message)}</p>
       <a class="btn" href="#/">${I.arrowLeft}Kembali ke beranda</a></div></div>`;
     return;
   }
