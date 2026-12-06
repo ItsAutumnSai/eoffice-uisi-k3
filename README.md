@@ -36,7 +36,7 @@ To make an existing account an admin (e.g. the first real admin): `npm run admin
 ## Google sign-in
 
 1. In Google Cloud Console, create an OAuth client of type **Web application**. Add the redirect URI `https://<your-domain>/api/auth/google/callback`, and `http://localhost:3000/api/auth/google/callback` for local testing. Google requires HTTPS for any other host.
-2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` and `GOOGLE_ALLOWED_DOMAINS` in `.env`, then restart the app.
+2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` and `GOOGLE_ALLOWED_DOMAINS` in `.env`, then restart the app. `GOOGLE_ALLOWED_DOMAINS=uisi.ac.id` admits `@uisi.ac.id` and every subdomain, such as `@student.uisi.ac.id`; list more domains separated by commas.
 3. A Google account signs in only if its email already exists in `users` and is active. Accounts are not created automatically, because each user needs a division and a role.
 
 Flow: `GET /api/auth/google` redirects to Google with a one-time `state` cookie. Google returns to `/api/auth/google/callback`, where the server checks the `state`, verifies the ID token (signature, audience, verified email, allowed domain), and issues the same JWT as password login. The browser receives it at `/#/sso`. Password login keeps working alongside.
