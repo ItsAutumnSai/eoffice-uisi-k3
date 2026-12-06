@@ -17,8 +17,25 @@ export async function login(email, password) {
     throw new HttpError(401, 'Email atau kata sandi salah');
   }
   delete user.password_hash;
+  return issueSession(user);
+}
+
+function issueSession(user) {
   const token = jwt.sign({ sub: String(user.id) }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
   return { token, user };
+}
+
+// Google sign-in: the Google account must match an existing, active user by email.
+// Accounts are not created automatically because every user needs a division and role.
+export async function loginWithEmail(email) {
+  const [[user]] = await pool.query(
+    `SELECT ${USER_COLUMNS}
+     FROM users u JOIN divisions d ON d.id = u.division_id
+     WHERE u.email = ? AND u.is_active = TRUE AND d.is_active = TRUE`,
+    [email],
+  );
+  if (!user) throw new HttpError(403, 'Akun Google ini belum terdaftar di E-Office. Hubungi admin divisi Anda.');
+  return issueSession(user);
 }
 
 // Loads the user fresh on every request so division moves and deactivation apply immediately.

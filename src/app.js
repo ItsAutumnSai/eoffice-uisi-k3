@@ -4,6 +4,7 @@ import { authenticate, login } from './auth.js';
 import { pool } from './db.js';
 import { HttpError } from './errors.js';
 import { documentsRouter } from './routes/documents.js';
+import { googleEnabled, googleRouter } from './google.js';
 
 const PUBLIC_DIR = path.resolve(import.meta.dirname, '../public');
 
@@ -28,6 +29,10 @@ export function createApp() {
     }
     res.json(await login(email, password));
   });
+
+  // Public: tells the login page which sign-in options to show.
+  app.get('/api/auth/providers', (_req, res) => res.json({ google: googleEnabled }));
+  app.use('/api/auth/google', googleRouter);
 
   app.use('/api', authenticate);
   app.get('/api/auth/me', (req, res) => res.json({ user: req.user }));

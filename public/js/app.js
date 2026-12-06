@@ -171,7 +171,7 @@ function go(hash) {
 }
 
 // ---------- Login ----------
-function renderLogin() {
+function renderLogin(ssoError = '') {
   document.title = 'Masuk · E-Office UISI';
   root.innerHTML = `
   <div class="login">
@@ -236,7 +236,22 @@ function renderLogin() {
     btn.setAttribute('aria-pressed', String(show));
     btn.innerHTML = `${show ? I.eyeOff : I.eye}<span>${show ? 'Sembunyikan' : 'Tampilkan'}</span>`;
   });
-  $('#google').addEventListener('click', () => toast('Masuk dengan Google UISI belum diaktifkan. Gunakan email dan kata sandi.'));
+  if (ssoError) {
+    $('#login-error-text').textContent = ` ${ssoError}`;
+    errBox.hidden = false;
+  }
+  const google = $('#google');
+  let googleEnabled = false;
+  fetch('/api/auth/providers').then((r) => r.json()).then((p) => { googleEnabled = !!p.google; }).catch(() => {});
+  google.addEventListener('click', () => {
+    if (!googleEnabled) {
+      toast('Masuk dengan Google UISI belum diaktifkan. Gunakan email dan kata sandi.');
+      return;
+    }
+    google.disabled = true;
+    google.innerHTML = '<span class="spinner dark"></span>Mengalihkan ke Google…';
+    location.href = '/api/auth/google';
+  });
   form.addEventListener('input', () => {
     errBox.hidden = true;
     $$('.input', form).forEach((el) => el.classList.remove('is-invalid'));
@@ -758,9 +773,32 @@ async function renderEditor(id) {
   $('#title').focus();
 }
 
+// ---------- Google sign-in return (#/sso?token=… or #/sso?error=…) ----------
+async function handleSso(hash) {
+  const params = new URLSearchParams(hash.slice('#/sso'.length).replace(/^\?/, ''));
+  // Drop the token from the address bar and history right away.
+  history.replaceState(null, '', `${location.pathname}#/login`);
+  const token = params.get('token');
+  if (!token) {
+    store.clear();
+    renderLogin(params.get('error') || 'Gagal masuk dengan Google. Silakan coba lagi.');
+    return;
+  }
+  memorySession = { token };
+  try {
+    const { user } = await api('/api/auth/me');
+    store.set({ token, user }, true);
+    go('#/');
+  } catch (err) {
+    store.clear();
+    renderLogin(err.message);
+  }
+}
+
 // ---------- Router ----------
 async function render() {
   const hash = location.hash || '#/';
+  if (hash.startsWith('#/sso')) return handleSso(hash);
   if (!memorySession?.token) {
     if (hash !== '#/login') { location.hash = '#/login'; return; }
     renderLogin();
