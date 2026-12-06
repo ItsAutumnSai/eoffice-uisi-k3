@@ -48,6 +48,16 @@ gateway.use('/api', (req, res) => {
 });
 gateway.use(express.static(WEB_DIR));
 
-gateway.listen(config.port, () => {
+const server = gateway.listen(config.port, (err?: Error) => {
+  if (err) return; // reported by the 'error' handler below
   console.log(`E-Office gateway on http://localhost:${config.port} → ${SERVICES.map((s) => `${s}:${ports[s]}`).join(', ')}`);
+});
+// Without this, a port that is already taken (e.g. an older server still running) fails
+// silently and the old process keeps answering.
+server.on('error', (err: NodeJS.ErrnoException) => {
+  console.error(err.code === 'EADDRINUSE'
+    ? `Port ${config.port} is already in use. Stop the process on it (ss -ltnp | grep ':${config.port} ') and start again.`
+    : err);
+  for (const child of children) child.kill();
+  process.exit(1);
 });
