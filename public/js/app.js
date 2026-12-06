@@ -241,13 +241,9 @@ function renderLogin(ssoError = '') {
     errBox.hidden = false;
   }
   const google = $('#google');
-  let googleEnabled = false;
-  fetch('/api/auth/providers').then((r) => r.json()).then((p) => { googleEnabled = !!p.google; }).catch(() => {});
+  // Always ask the server: if Google isn't configured there, it redirects back
+  // to #/sso with the exact reason, shown in the error box above.
   google.addEventListener('click', () => {
-    if (!googleEnabled) {
-      toast('Masuk dengan Google UISI belum diaktifkan. Gunakan email dan kata sandi.');
-      return;
-    }
     google.disabled = true;
     google.innerHTML = '<span class="spinner dark"></span>Mengalihkan ke Google…';
     location.href = '/api/auth/google';
