@@ -9,6 +9,10 @@ import { HttpError } from './errors.ts';
 import type { SessionUser } from './types.ts';
 
 export const USER_COLUMNS = `u.id, u.name, u.email, u.role, u.is_admin, u.division_id, d.code AS division_code, d.name AS division_name`;
+/** FROM clause for USER_COLUMNS. Kepala Kemahasiswaan has no division. */
+export const USER_FROM = 'FROM users u LEFT JOIN divisions d ON d.id = u.division_id';
+/** An active account whose division (if any) is active. */
+export const ACTIVE_USER = 'u.is_active = TRUE AND (u.division_id IS NULL OR d.is_active = TRUE)';
 
 // MySQL returns BOOLEAN columns as 0/1.
 export const toUser = (row: RowDataPacket): SessionUser => ({ ...(row as SessionUser), is_admin: Boolean(row.is_admin) });
@@ -31,9 +35,7 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
   }
 
   const [[user]] = await pool.query<RowDataPacket[]>(
-    `SELECT ${USER_COLUMNS}
-     FROM users u JOIN divisions d ON d.id = u.division_id
-     WHERE u.id = ? AND u.is_active = TRUE AND d.is_active = TRUE`,
+    `SELECT ${USER_COLUMNS} ${USER_FROM} WHERE u.id = ? AND ${ACTIVE_USER}`,
     [typeof payload === 'string' ? null : payload.sub],
   );
   if (!user) throw new HttpError(401, 'Sesi tidak valid atau telah berakhir');

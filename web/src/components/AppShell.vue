@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api';
-import { ROLE_LABEL, initials, roleLabel } from '../lib/format';
+import { ROLE_LABEL, initials, isOversight, roleLabel } from '../lib/format';
 import type { IconName } from '../lib/icons';
 import type { LetterDocument } from '../lib/types';
 import { useSession } from '../stores/session';
@@ -19,25 +19,36 @@ const badge = ref(0);
 const korinBadge = ref(0);
 
 interface NavItem { to: string; icon: IconName; label: string; key: string; badge?: () => number }
-const oversight = computed(() => user.value.role === 'STUDENT_AFFAIRS_HEAD');
+// Kepala Kemahasiswaan has no division workspace: only the forwarded letters and their history.
+const oversight = computed(() => isOversight(user.value));
 const nav = computed<NavItem[]>(() => [
-  { to: '/buat', icon: 'filePlus', label: 'Buat Dokumen Baru', key: 'buat' },
   ...(oversight.value
     ? [
-      { to: '/disahkan', icon: 'shield' as const, label: 'Surat Disahkan', key: 'disahkan' },
-      { to: '/surat-saya', icon: 'grid' as const, label: 'Surat Saya', key: 'mine', badge: () => badge.value },
+      { to: '/disahkan', icon: 'inbox' as const, label: 'Surat Masuk', key: 'disahkan', badge: () => badge.value },
+      { to: '/disahkan/riwayat', icon: 'folder' as const, label: 'Riwayat Diproses', key: 'riwayat' },
     ]
-    : [{ to: '/', icon: 'grid' as const, label: user.value.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: () => badge.value }]),
-  { to: '/dokumen', icon: 'folder', label: 'Dokumen Divisi', key: 'dokumen' },
-  { to: '/korin', icon: 'inbox', label: 'Kotak Masuk KORIN', key: 'korin', badge: () => korinBadge.value },
+    : [
+      { to: '/buat', icon: 'filePlus' as const, label: 'Buat Dokumen Baru', key: 'buat' },
+      { to: '/', icon: 'grid' as const, label: user.value.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: () => badge.value },
+      { to: '/dokumen', icon: 'folder' as const, label: 'Dokumen Divisi', key: 'dokumen' },
+      { to: '/korin', icon: 'inbox' as const, label: 'Kotak Masuk KORIN', key: 'korin', badge: () => korinBadge.value },
+    ]),
   ...(user.value.is_admin ? [{ to: '/admin', icon: 'shield' as const, label: 'Admin', key: 'admin' }] : []),
 ]);
+const place = computed(() => (oversight.value ? 'Kemahasiswaan' : `Divisi ${user.value.division_name}`));
 
 const crumb = computed(() => ui.crumb || (user.value.role === 'HEAD' ? 'Beranda' : 'Surat Saya'));
 const count = (n: number) => (n >= 100 ? '99+' : String(n));
 
 // HEAD: letters waiting for approval. Staff: own letters sent back for revision.
+// Kepala Kemahasiswaan: forwarded letters not processed yet.
 async function loadBadges() {
+  if (oversight.value) {
+    try {
+      badge.value = (await api<{ pending: number }>('/api/documents/approved?limit=1')).pending;
+    } catch { /* badges are optional */ }
+    return;
+  }
   try {
     const status = user.value.role === 'HEAD' ? 'SUBMITTED' : 'REVISION_REQUESTED';
     const { data } = await api<{ data: LetterDocument[] }>(`/api/documents?status=${status}&limit=100`);
@@ -67,7 +78,11 @@ function logout() {
         <img class="logo-mark" src="/img/logo-uisi.svg" alt="Logo UISI">
         <div class="logo-text"><strong>E-Office UISI</strong><span>Workspace &amp; Workflow</span></div>
       </div>
-      <div class="side-block">
+      <div v-if="oversight" class="side-block">
+        <div class="division-card"><strong>Kemahasiswaan</strong><span>Lintas divisi</span></div>
+        <p class="hint">Menerima otomatis setiap surat yang disetujui Kepala Divisi, dari semua divisi.</p>
+      </div>
+      <div v-else class="side-block">
         <div class="division-card"><strong>{{ user.division_name }}</strong><span>{{ roleLabel(user) }}</span></div>
         <label class="label" for="active-division">Divisi aktif</label>
         <select id="active-division" class="select" disabled>
@@ -90,14 +105,14 @@ function logout() {
       <header class="topbar">
         <div class="crumbs">
           <button class="btn btn-ghost menu-btn" type="button" aria-label="Buka menu" @click="navOpen = !navOpen"><AppIcon name="menu" /></button>
-          <span>Divisi {{ user.division_name }}</span><span>/</span><strong>{{ crumb }}</strong>
+          <span>{{ place }}</span><span>/</span><strong>{{ crumb }}</strong>
         </div>
         <div class="user">
           <span class="avatar">{{ initials(user.name) }}</span>
           <div>
             <strong>{{ user.name }}</strong>
             <span class="user-email">{{ user.email }}</span>
-            <span>{{ ROLE_LABEL[user.role] ?? user.role }} · Divisi {{ user.division_name }}</span>
+            <span>{{ oversight ? ROLE_LABEL[user.role] : `${ROLE_LABEL[user.role] ?? user.role} · Divisi ${user.division_name}` }}</span>
           </div>
         </div>
       </header>

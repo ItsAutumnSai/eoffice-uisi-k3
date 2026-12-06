@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// FR-11: the owning division sends approved letters as KORIN; a receiving division sees
-// who sent it and the disposition note.
+// FR-11: staff of the owning division send approved letters as KORIN; a receiving division
+// sees who sent it and the disposition note. The Kepala Divisi only sees where it went: their
+// approval already forwards the letter to Kepala Kemahasiswaan.
 import { computed, ref } from 'vue';
 import { api, errorMessage, isUnauthorized } from '../api';
 import { fmtDate } from '../lib/format';
@@ -22,6 +23,7 @@ const note = ref('');
 const sendError = ref('');
 const sending = ref(false);
 
+const isStaff = user.role === 'STAFF';
 const canSend = computed(() => props.doc.status === 'APPROVED');
 const mine = computed(() => routings.value.find((r) => r.division_id === user.division_id));
 const options = computed(() => {
@@ -33,7 +35,7 @@ async function load() {
   try {
     const [r, d] = await Promise.all([
       api<{ data: KorinRouting[] }>(`/api/documents/${props.doc.id}/korin`),
-      props.received ? { data: [] } : api<{ data: Division[] }>('/api/divisions'),
+      props.received || !isStaff ? { data: [] } : api<{ data: Division[] }>('/api/divisions'),
     ]);
     routings.value = r.data;
     divisions.value = d.data;
@@ -83,7 +85,19 @@ if (!(props.doc.status === 'CANCELLED' && !props.received)) load();
         <div class="kv"><div class="k">Catatan disposisi</div><div class="v">{{ mine.note || '—' }}</div></div>
       </div>
     </div>
-    <div v-else-if="!received" class="panel">
+    <div v-else-if="!received && !isStaff && routings.length" class="panel">
+      <h3>KORIN terkirim</h3>
+      <div class="body">
+        <ul class="korin-sent">
+          <li v-for="r in routings" :key="r.id">
+            <strong>Divisi {{ r.division_name }}</strong>
+            <span class="sub">{{ r.sent_by_name }} · {{ fmtDate(r.sent_at) }} · {{ r.read_at ? 'Sudah dibuka' : 'Belum dibuka' }}</span>
+            <span v-if="r.note" class="sub">“{{ r.note }}”</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div v-else-if="!received && isStaff" class="panel">
       <h3>Kirim KORIN</h3>
       <div class="body">
         <p v-if="!canSend" class="hint">

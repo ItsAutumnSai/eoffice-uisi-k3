@@ -1,5 +1,5 @@
 import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
-import { APPROVAL_DENIED, OVERSIGHT_DENIED, canReadAllApproved, isApprover } from '@eoffice/shared/rbac.ts';
+import { APPROVAL_DENIED, OVERSIGHT_DENIED, canReadAllApproved, isApprover, requireDivision } from '@eoffice/shared/rbac.ts';
 import { conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
 import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
 import {
@@ -25,7 +25,10 @@ interface AccessFields {
 
 export type LogAction =
   | 'CREATE' | 'UPDATE' | 'SUBMIT' | 'RESUBMIT' | 'REQUEST_REVISION'
-  | 'REJECT' | 'CANCEL' | 'APPROVE' | 'SEND_KORIN';
+  | 'REJECT' | 'CANCEL' | 'APPROVE' | 'SEND_KORIN' | 'PROCESS' | 'UNPROCESS';
+
+/** Timeline note of an approval: the letter goes on to Kepala Kemahasiswaan by itself. */
+export const FORWARDED_NOTE = 'Diteruskan otomatis ke Kepala Kemahasiswaan';
 
 const DOCUMENT_COLUMNS = `
   d.id, d.division_id, dv.code AS division_code, dv.name AS division_name,
@@ -33,14 +36,15 @@ const DOCUMENT_COLUMNS = `
   d.recipient_division_id, rd.name AS recipient_division_name,
   d.template_id, d.letter_title, d.form_code, d.attachment,
   d.title, d.status, d.revision_no, d.archive_number, d.archive_code,
-  d.submitted_at, d.created_at, d.updated_at`;
+  d.submitted_at, d.processed_at, pu.name AS processed_by_name, d.created_at, d.updated_at`;
 
 const DOCUMENT_FROM = `
   FROM documents d
   JOIN divisions dv ON dv.id = d.division_id
   JOIN document_categories c ON c.id = d.category_id
   JOIN users u ON u.id = d.created_by
-  LEFT JOIN divisions rd ON rd.id = d.recipient_division_id`;
+  LEFT JOIN divisions rd ON rd.id = d.recipient_division_id
+  LEFT JOIN users pu ON pu.id = d.processed_by`;
 
 // Drafts are private to their author; everything else is visible to the whole division.
 const OWN_WORKSPACE = `(d.division_id = ? AND (d.status <> 'DRAFT' OR d.created_by = ?))`;
@@ -62,16 +66,19 @@ export function assertWorkspaceAccess(user: SessionUser, doc: AccessFields, { al
 }
 
 /**
- * Kepala Kemahasiswaan: approved letters of every division, newest approval first, with who
- * approved them. Optionally one division only.
+ * Kepala Kemahasiswaan: approved letters of every division (approval forwards them), with
+ * who approved them. processed=false is the inbox (newest approval first), processed=true
+ * the history (newest processing first). Optionally one division only. pending is the
+ * number of letters not processed yet, of all divisions.
  */
 export async function listApprovedDocuments(
   user: SessionUser,
-  { divisionId, limit = 50, offset = 0 }: { divisionId?: number; limit?: number; offset?: number } = {},
-): Promise<RowDataPacket[]> {
+  { divisionId, processed = false, limit = 50, offset = 0 }:
+    { divisionId?: number; processed?: boolean; limit?: number; offset?: number } = {},
+): Promise<{ data: RowDataPacket[]; pending: number }> {
   if (!canReadAllApproved(user)) throw forbidden(OVERSIGHT_DENIED);
   const params: number[] = [];
-  let where = `d.status = 'APPROVED'`;
+  let where = `d.status = 'APPROVED' AND d.processed_at IS ${processed ? 'NOT NULL' : 'NULL'}`;
   if (divisionId) {
     where += ' AND d.division_id = ?';
     params.push(divisionId);
@@ -83,11 +90,45 @@ export async function listApprovedDocuments(
        SELECT MAX(l.id) FROM document_logs l WHERE l.document_id = d.id AND l.action_type = 'APPROVE')
      LEFT JOIN users au ON au.id = a.user_id
      WHERE ${where}
-     ORDER BY a.created_at DESC, d.id DESC
+     ORDER BY ${processed ? 'd.processed_at DESC,' : ''} a.created_at DESC, d.id DESC
      LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
-  return rows;
+  const [[{ pending }]] = await pool.query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS pending FROM documents WHERE status = 'APPROVED' AND processed_at IS NULL`,
+  );
+  return { data: rows, pending };
+}
+
+/**
+ * Kepala Kemahasiswaan marks a forwarded letter as processed (it leaves the inbox for the
+ * history) or, with processed=false, puts it back. Both are recorded in the letter's history.
+ */
+export async function setProcessed(
+  user: SessionUser,
+  id: number,
+  { processed, note = null }: { processed: boolean; note?: string | null },
+): Promise<DocumentRow> {
+  if (!canReadAllApproved(user)) throw forbidden('Hanya Kepala Kemahasiswaan yang dapat menandai surat sebagai diproses');
+  return withTransaction(async (conn) => {
+    const [[doc]] = await conn.query<RowDataPacket[]>(`SELECT * FROM documents WHERE id = ? FOR UPDATE`, [id]);
+    if (!doc) throw notFound();
+    if (doc.status !== 'APPROVED') throw forbidden(OUTSIDE_WORKSPACE);
+    if (processed === (doc.processed_at !== null)) {
+      throw conflict(processed ? 'Surat ini sudah ditandai diproses' : 'Surat ini belum ditandai diproses');
+    }
+    await conn.query(
+      processed
+        ? `UPDATE documents SET processed_at = UTC_TIMESTAMP(), processed_by = ? WHERE id = ?`
+        : `UPDATE documents SET processed_at = NULL, processed_by = NULL WHERE id = ?`,
+      processed ? [user.id, id] : [id],
+    );
+    await logAction(conn, {
+      documentId: id, userId: user.id, action: processed ? 'PROCESS' : 'UNPROCESS',
+      from: 'APPROVED', to: 'APPROVED', archiveNumber: doc.archive_number, note,
+    });
+    return getDocument(user, id, conn);
+  });
 }
 
 // FR-10: the workspace list only ever shows the logged-in user's division.
@@ -95,7 +136,7 @@ export async function listDocuments(
   user: SessionUser,
   { status, limit = 50, offset = 0 }: { status?: DocumentStatus; limit?: number; offset?: number } = {},
 ): Promise<DocumentRow[]> {
-  const params: (string | number)[] = [user.division_id, user.id];
+  const params: (string | number)[] = [requireDivision(user), user.id];
   let where = OWN_WORKSPACE;
   if (status) {
     where += ' AND d.status = ?';
@@ -225,6 +266,7 @@ export async function createDocument(
   { title, content = null, categoryId, recipientDivisionId = null, attachment = null, templateId = null }:
     DocumentInput & { title: string; categoryId: number; templateId?: number | null },
 ): Promise<DocumentRow> {
+  const divisionId = requireDivision(user);
   return withTransaction(async (conn) => {
     await findActiveCategory(conn, categoryId);
     if (recipientDivisionId) await findActiveDivision(conn, recipientDivisionId);
@@ -235,7 +277,7 @@ export async function createDocument(
       `INSERT INTO documents
          (division_id, category_id, template_id, letter_title, form_code, recipient_division_id, attachment, created_by, title, content)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [user.division_id, categoryId, template?.id ?? null, template?.letter_title ?? null, template?.form_code ?? null,
+      [divisionId, categoryId, template?.id ?? null, template?.letter_title ?? null, template?.form_code ?? null,
         recipientDivisionId, attachment, user.id, title, content],
     );
     await logAction(conn, { documentId: result.insertId, userId: user.id, action: 'CREATE', from: null, to: 'DRAFT' });
@@ -402,7 +444,7 @@ export async function approveDocument(user: SessionUser, id: number): Promise<Do
     await conn.query(`UPDATE documents SET status = 'APPROVED' WHERE id = ?`, [id]);
     await logAction(conn, {
       documentId: id, userId: user.id, action: 'APPROVE',
-      from: doc.status, to: 'APPROVED', archiveNumber: doc.archive_number,
+      from: doc.status, to: 'APPROVED', archiveNumber: doc.archive_number, note: FORWARDED_NOTE,
     });
     return getDocument(user, id, conn);
   });
@@ -418,7 +460,7 @@ export async function listDocumentLogs(user: SessionUser, id: number): Promise<R
             u.name AS user_name, u.role AS user_role, ud.name AS user_division_name
      FROM document_logs l
      JOIN users u ON u.id = l.user_id
-     JOIN divisions ud ON ud.id = u.division_id
+     LEFT JOIN divisions ud ON ud.id = u.division_id
      WHERE l.document_id = ?
      ORDER BY l.created_at, l.id`,
     [id],

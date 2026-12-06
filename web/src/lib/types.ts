@@ -7,9 +7,10 @@ export interface User {
   email: string;
   role: Role;
   is_admin: boolean;
-  division_id: number;
-  division_code: string;
-  division_name: string;
+  /** null only for Kepala Kemahasiswaan, who stands above the divisions. */
+  division_id: number | null;
+  division_code: string | null;
+  division_name: string | null;
 }
 
 export interface Session {
@@ -46,6 +47,9 @@ export interface LetterDocument {
   letter_title: string | null;
   form_code: string | null;
   attachment: string | null;
+  /** Set once Kepala Kemahasiswaan has processed the (approved) letter. */
+  processed_at: string | null;
+  processed_by_name: string | null;
   /** Who signs: the approver, otherwise the current head (detail only). */
   signer_name?: string | null;
   title: string;
@@ -69,7 +73,7 @@ export interface DocumentLog {
   created_at: string;
   user_name: string;
   user_role: Role;
-  user_division_name: string;
+  user_division_name: string | null;
 }
 
 export interface KorinRouting {

@@ -6,7 +6,7 @@ import { Router, type Request } from 'express';
 import { requireAdmin } from '@eoffice/shared/auth.ts';
 import { pool, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
 import { HttpError, conflict, errno, notFound } from '@eoffice/shared/errors.ts';
-import { ROLES } from '@eoffice/shared/types.ts';
+import { ROLES, type Role } from '@eoffice/shared/types.ts';
 import { absent, id, parse, text, z } from '@eoffice/shared/validation.ts';
 
 const MIN_PASSWORD = 8;
@@ -47,21 +47,29 @@ const updateDivisionBody = z.object({
 const createUserBody = z.object({
   name: text('Nama', 150),
   email,
-  division_id: division,
+  // Required for staff and heads; Kepala Kemahasiswaan has none (ignored if sent).
+  division_id: division.nullish(),
   role: role.optional(),
   password,
 });
 const updateUserBody = z.object({
   name: absent(text('Nama', 150)),
   email: absent(email),
-  division_id: absent(division),
+  division_id: division.nullish(),
   role: role.optional(),
   is_active: flag('Status akun'),
 });
 const resetPasswordBody = z.object({ password });
 
-async function assertDivisionExists(value: number | undefined): Promise<void> {
-  if (value === undefined) return;
+// Kepala Kemahasiswaan stands above the divisions; every other role needs one.
+function divisionForRole(userRole: Role, divisionId: number | null | undefined): number | null {
+  if (userRole === 'STUDENT_AFFAIRS_HEAD') return null;
+  if (!divisionId) throw badRequest('Divisi wajib dipilih');
+  return divisionId;
+}
+
+async function assertDivisionExists(value: number | null | undefined): Promise<void> {
+  if (value == null) return;
   const [[row]] = await pool.query<RowDataPacket[]>('SELECT id FROM divisions WHERE id = ?', [value]);
   if (!row) throw badRequest('Divisi tidak ditemukan');
 }
@@ -100,7 +108,7 @@ const DIVISION_SELECT = `
 const USER_SELECT = `
   SELECT u.id, u.name, u.email, u.role, u.is_admin = 1 AS is_admin, u.is_active = 1 AS is_active,
          u.division_id, d.code AS division_code, d.name AS division_name, u.created_at
-  FROM users u JOIN divisions d ON d.id = u.division_id`;
+  FROM users u LEFT JOIN divisions d ON d.id = u.division_id`;
 
 const bools = (row: RowDataPacket, ...keys: string[]) => {
   for (const k of keys) row[k] = Boolean(row[k]);
@@ -159,9 +167,10 @@ adminRouter.get('/users', async (_req, res) => {
 adminRouter.post('/users', async (req, res) => {
   rejectAdminFlag(req.body);
   const body = parse(createUserBody, req.body);
-  await assertDivisionExists(body.division_id);
-  const { name, email: userEmail, division_id: division } = body;
+  const { name, email: userEmail } = body;
   const userRole = body.role ?? 'STAFF';
+  const division = divisionForRole(userRole, body.division_id);
+  await assertDivisionExists(division);
   const { password, generated } = passwordOrGenerated(body.password);
   const hash = await bcrypt.hash(password, 10);
   const [result] = await pool
@@ -179,14 +188,15 @@ adminRouter.post('/users', async (req, res) => {
 adminRouter.patch('/users/:id', async (req, res) => {
   const id = idParam(req);
   rejectAdminFlag(req.body);
-  await getUser(id);
+  const current = await getUser(id);
   const body = parse(updateUserBody, req.body);
   if (id === req.user.id && body.is_active === false) {
     throw badRequest('Anda tidak dapat menonaktifkan akun Anda sendiri');
   }
-  await assertDivisionExists(body.division_id);
+  const division = divisionForRole(body.role ?? current.role, body.division_id !== undefined ? body.division_id : current.division_id);
+  await assertDivisionExists(division);
   const userEmail = body.email;
-  const { sql, values } = setClause(body);
+  const { sql, values } = setClause({ ...body, division_id: division === current.division_id ? undefined : division });
   await pool
     .query(`UPDATE users SET ${sql} WHERE id = ?`, [...values, id])
     .catch((err) => duplicate(err, `Email ${userEmail} sudah terdaftar`));

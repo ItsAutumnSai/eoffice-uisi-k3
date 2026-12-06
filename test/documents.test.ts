@@ -286,8 +286,12 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.equal((await api('kiStaff2', 'POST', `/api/documents/${doc.id}/korin`, { division_id: keu })).status, 409);
       // A receiving division cannot forward someone else's letter.
       assert.equal((await api('keuStaff', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') })).status, 403);
-      const sdm = await api('kiHead', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') });
-      assert.equal(sdm.status, 201, 'the head can send it too');
+      // Sending is a staff task: the head's approval already forwards it to Kepala Kemahasiswaan.
+      const byHead = await api('kiHead', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') });
+      assert.equal(byHead.status, 403);
+      assert.match(byHead.body.error, /staf/);
+      const sdm = await api('kiStaff2', 'POST', `/api/documents/${doc.id}/korin`, { division_id: await divisionId('SDM') });
+      assert.equal(sdm.status, 201, 'any staff member of the division can send it');
       assert.deepEqual(sdm.body.data.map((r: Json) => r.division_code), ['KEU', 'SDM']);
     });
   });
@@ -381,16 +385,9 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
     });
 
-    test('Kepala Kemahasiswaan has no approval rights, even in its own division', async () => {
-      const [[staff]] = await pool.query(`SELECT division_id, password_hash FROM users WHERE email = 'ki.staf@uisi.test'`);
-      await pool.query(
-        `INSERT INTO users (division_id, name, email, password_hash, role) VALUES (?, 'Kepala Kemahasiswaan', 'kmhs.rbac@uisi.test', ?, 'STUDENT_AFFAIRS_HEAD')`,
-        [staff.division_id, staff.password_hash],
-      );
-      const { DUMMY_PASSWORD } = await import('../scripts/seed.ts');
-      tokens.kmhsKi = (await api(null, 'POST', '/api/auth/login', { email: 'kmhs.rbac@uisi.test', password: DUMMY_PASSWORD })).body.token;
+    test('Kepala Kemahasiswaan has no approval rights', async () => {
       const doc = (await submit('kiStaff', (await draft('kiStaff', 'Untuk kemahasiswaan')).id)).body.data;
-      const res = await api('kmhsKi', 'POST', `/api/documents/${doc.id}/approve`);
+      const res = await api('kmhs', 'POST', `/api/documents/${doc.id}/approve`);
       assert.equal(res.status, 403);
       assert.equal(res.body.error, DENIED);
       await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
@@ -619,6 +616,61 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       for (const who of ['kiStaff', 'kiHead']) {
         assert.equal((await api(who, 'GET', '/api/documents/approved')).status, 403);
       }
+    });
+
+    test('has no division and no division workspace', async () => {
+      assert.equal(tokens.users.kmhs.division_id, null);
+      for (const [method, path, body] of [
+        ['GET', '/api/documents', undefined],
+        ['POST', '/api/documents', { title: 'X', category_id: 1, content: '<p>x</p>' }],
+        ['GET', '/api/korin/inbox', undefined],
+        ['POST', '/api/templates', { name: 'X', letter_title: 'X', content: '<p>x</p>' }],
+      ] as const) {
+        assert.equal((await api('kmhs', method, path, body)).status, 403, `${method} ${path}`);
+      }
+    });
+
+    test('approval forwards the letter automatically', async () => {
+      const ki = await approvedIn('kiStaff', 'kiHead', 'Diteruskan');
+      const logs = (await api('kiStaff', 'GET', `/api/documents/${ki.id}/history`)).body.data;
+      const approve = logs.find((l: Json) => l.action_type === 'APPROVE');
+      assert.match(approve.note, /Kepala Kemahasiswaan/);
+      const inbox = await api('kmhs', 'GET', '/api/documents/approved?limit=100');
+      assert.ok(inbox.body.data.some((d: Json) => d.id === ki.id));
+      assert.ok(inbox.body.pending >= 1);
+    });
+
+    test('marks letters as processed: they move to the history and can be put back', async () => {
+      const ki = await approvedIn('kiStaff', 'kiHead', 'Sudah ditindaklanjuti');
+      const before = (await api('kmhs', 'GET', '/api/documents/approved?limit=100')).body.pending;
+
+      const res = await api('kmhs', 'POST', `/api/documents/${ki.id}/processed`, { note: 'Sudah diteruskan ke BEM' });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.ok(res.body.data.processed_at);
+      assert.equal(res.body.data.processed_by_name, tokens.users.kmhs.name);
+      assert.equal((await api('kmhs', 'POST', `/api/documents/${ki.id}/processed`, {})).status, 409);
+
+      const inbox = await api('kmhs', 'GET', '/api/documents/approved?limit=100');
+      assert.ok(!inbox.body.data.some((d: Json) => d.id === ki.id), 'gone from the inbox');
+      assert.equal(inbox.body.pending, before - 1);
+      const history = await api('kmhs', 'GET', '/api/documents/approved?processed=1&limit=100');
+      assert.ok(history.body.data.some((d: Json) => d.id === ki.id), 'kept in the history');
+
+      // The owning division sees it in the letter's history.
+      const logs = (await api('kiStaff', 'GET', `/api/documents/${ki.id}/history`)).body.data;
+      assert.equal(logs.at(-1).action_type, 'PROCESS');
+      assert.equal(logs.at(-1).user_division_name, null);
+      assert.ok((await api('kiStaff', 'GET', `/api/documents/${ki.id}`)).body.data.processed_at);
+
+      for (const who of ['kiStaff', 'kiHead']) {
+        assert.equal((await api(who, 'DELETE', `/api/documents/${ki.id}/processed`)).status, 403, who);
+      }
+      assert.equal((await api('kmhs', 'DELETE', `/api/documents/${ki.id}/processed`)).status, 200);
+      assert.ok((await api('kmhs', 'GET', '/api/documents/approved?limit=100')).body.data.some((d: Json) => d.id === ki.id));
+
+      const waiting = await draft('kiStaff', 'Belum disetujui');
+      await submit('kiStaff', waiting.id);
+      assert.equal((await api('kmhs', 'POST', `/api/documents/${waiting.id}/processed`, {})).status, 403);
     });
   });
 });

@@ -30,41 +30,44 @@ export const router = createRouter({
           path: '',
           component: DocumentListView,
           props: () => ({ mode: useSession().user?.role === 'HEAD' ? 'queue' : 'mine' }),
-          meta: { nav: 'home' },
-          // Kepala Kemahasiswaan starts on the approved letters of every division.
-          beforeEnter: () => (useSession().user?.role === 'STUDENT_AFFAIRS_HEAD' ? '/disahkan' : true),
+          meta: { nav: 'home', workspace: true },
         },
-        { path: 'surat-saya', component: DocumentListView, props: { mode: 'mine' }, meta: { nav: 'mine', crumb: 'Surat Saya' } },
-        { path: 'disahkan', component: ApprovedListView, meta: { nav: 'disahkan', crumb: 'Surat Disahkan', oversight: true } },
-        { path: 'dokumen', component: DocumentListView, props: { mode: 'division' }, meta: { nav: 'dokumen', crumb: 'Dokumen Divisi' } },
+        { path: 'disahkan', component: ApprovedListView, props: { processed: false }, meta: { nav: 'disahkan', crumb: 'Surat Masuk', oversight: true } },
+        {
+          path: 'disahkan/riwayat',
+          component: ApprovedListView,
+          props: { processed: true },
+          meta: { nav: 'riwayat', crumb: 'Riwayat Diproses', oversight: true },
+        },
+        { path: 'dokumen', component: DocumentListView, props: { mode: 'division' }, meta: { nav: 'dokumen', crumb: 'Dokumen Divisi', workspace: true } },
         {
           path: 'dokumen/:id(\\d+)',
           component: DocumentDetailView,
           props: (route) => ({ id: Number(route.params.id) }),
           meta: { nav: 'dokumen', crumb: 'Detail Dokumen' },
         },
-        { path: 'buat', component: TemplatePickerView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru' } },
-        { path: 'buat/kosong', component: EditorView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true } },
+        { path: 'buat', component: TemplatePickerView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', workspace: true } },
+        { path: 'buat/kosong', component: EditorView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true, workspace: true } },
         {
           path: 'buat/:templateId(\\d+)',
           component: EditorView,
           props: (route) => ({ templateId: Number(route.params.templateId) }),
-          meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true },
+          meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true, workspace: true },
         },
-        { path: 'template/baru', component: TemplateEditorView, meta: { nav: 'buat', crumb: 'Template Baru' } },
+        { path: 'template/baru', component: TemplateEditorView, meta: { nav: 'buat', crumb: 'Template Baru', workspace: true } },
         {
           path: 'template/:id(\\d+)',
           component: TemplateEditorView,
           props: (route) => ({ id: Number(route.params.id) }),
-          meta: { nav: 'buat', crumb: 'Edit Template' },
+          meta: { nav: 'buat', crumb: 'Edit Template', workspace: true },
         },
         {
           path: 'dokumen/:id(\\d+)/edit',
           component: EditorView,
           props: (route) => ({ id: Number(route.params.id) }),
-          meta: { nav: 'buat', crumb: 'Edit Dokumen', editor: true },
+          meta: { nav: 'buat', crumb: 'Edit Dokumen', editor: true, workspace: true },
         },
-        { path: 'korin', component: KorinInboxView, meta: { nav: 'korin', crumb: 'Kotak Masuk KORIN' } },
+        { path: 'korin', component: KorinInboxView, meta: { nav: 'korin', crumb: 'Kotak Masuk KORIN', workspace: true } },
         { path: 'admin', component: AdminView, props: { tab: 'users' }, meta: { nav: 'admin', admin: true, crumb: 'Admin · Pengguna' } },
         { path: 'admin/divisi', component: AdminView, props: { tab: 'divisions' }, meta: { nav: 'admin', admin: true, crumb: 'Admin · Divisi' } },
       ],
@@ -78,7 +81,10 @@ router.beforeEach((to) => {
   if (to.meta.public) return to.path === '/login' && session.token ? '/' : true;
   if (!session.token) return '/login';
   if (to.meta.admin && !session.user?.is_admin) return '/';
-  if (to.meta.oversight && session.user?.role !== 'STUDENT_AFFAIRS_HEAD') return '/';
+  const oversight = session.user?.role === 'STUDENT_AFFAIRS_HEAD';
+  if (to.meta.oversight && !oversight) return '/';
+  // Kepala Kemahasiswaan has no division workspace; their start page is Surat Masuk.
+  if (to.meta.workspace && oversight) return '/disahkan';
   return true;
 });
 
