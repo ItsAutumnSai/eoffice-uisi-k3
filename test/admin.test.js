@@ -17,7 +17,7 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     const res = await fetch(`${base}${path}`, {
       method,
       headers: { 'content-type': 'application/json', ...(who && { authorization: `Bearer ${tokens[who]}` }) },
-      body: body && JSON.stringify(body),
+      body: body && method !== 'GET' ? JSON.stringify(body) : undefined,
     });
     return { status: res.status, body: await res.json() };
   }

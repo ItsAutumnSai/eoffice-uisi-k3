@@ -97,11 +97,14 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.ok(!kiList.some((d) => d.id === keu.id));
     });
 
-    test('opening another division document by ID returns 404', async () => {
+    test('opening another division document by ID returns 403; a missing one 404', async () => {
       const keu = await draft('keuStaff', 'Rahasia KEU');
       await submit('keuStaff', keu.id);
-      assert.equal((await api('kiStaff', 'GET', `/api/documents/${keu.id}`)).status, 404);
-      assert.equal((await api('kiHead', 'POST', `/api/documents/${keu.id}/approve`)).status, 404);
+      const res = await api('kiStaff', 'GET', `/api/documents/${keu.id}`);
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'Akses Ditolak: Dokumen ini berada di luar ruang kerja divisi Anda');
+      assert.equal((await api('kiStaff', 'GET', `/api/documents/${keu.id}/logs`)).status, 403);
+      assert.equal((await api('kiHead', 'POST', `/api/documents/${keu.id}/approve`)).status, 403);
       assert.equal((await api('kiStaff', 'GET', '/api/documents/99999999')).status, 404);
     });
 
@@ -118,8 +121,8 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
     test('drafts are private to their author inside the division', async () => {
       const d = await draft('kiStaff', 'Draf pribadi');
-      assert.equal((await api('kiStaff2', 'GET', `/api/documents/${d.id}`)).status, 404);
-      assert.equal((await api('kiHead', 'GET', `/api/documents/${d.id}`)).status, 404);
+      assert.equal((await api('kiStaff2', 'GET', `/api/documents/${d.id}`)).status, 403);
+      assert.equal((await api('kiHead', 'GET', `/api/documents/${d.id}`)).status, 403);
     });
   });
 

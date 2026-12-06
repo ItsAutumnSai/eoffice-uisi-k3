@@ -25,6 +25,19 @@ const DOCUMENT_FROM = `
 // Drafts are private to their author; everything else is visible to the whole division.
 const OWN_WORKSPACE = `(d.division_id = ? AND (d.status <> 'DRAFT' OR d.created_by = ?))`;
 
+export const OUTSIDE_WORKSPACE = 'Akses Ditolak: Dokumen ini berada di luar ruang kerja divisi Anda';
+const PRIVATE_DRAFT = 'Akses Ditolak: Draf ini hanya dapat dibuka oleh pembuatnya';
+
+// FR-10: an existing document the user may not open is refused with 403 (a missing one is 404).
+function assertWorkspaceAccess(user, doc, { allowRecipients }) {
+  if (doc.division_id === user.division_id) {
+    if (doc.status === 'DRAFT' && doc.created_by !== user.id) throw forbidden(PRIVATE_DRAFT);
+    return;
+  }
+  if (allowRecipients && doc.status !== 'DRAFT' && doc.is_recipient) return;
+  throw forbidden(OUTSIDE_WORKSPACE);
+}
+
 // FR-10: the workspace list only ever shows the logged-in user's division.
 export async function listDocuments(user, { status, limit = 50, offset = 0 } = {}) {
   const params = [user.division_id, user.id];
@@ -44,19 +57,19 @@ export async function listDocuments(user, { status, limit = 50, offset = 0 } = {
 }
 
 // FR-10: a document of another division is only reachable with a KORIN grant
-// (document_recipients). Otherwise it is reported as not found (404), so IDs
-// of other divisions' documents cannot be probed.
+// (document_recipients); otherwise the request is refused with 403.
 export async function getDocument(user, id, conn = pool) {
   const [[doc]] = await conn.query(
-    `SELECT ${DOCUMENT_COLUMNS}, d.content ${DOCUMENT_FROM}
-     WHERE d.id = ?
-       AND (${OWN_WORKSPACE}
-            OR (d.status <> 'DRAFT' AND EXISTS (
-                  SELECT 1 FROM document_recipients r
-                  WHERE r.document_id = d.id AND (r.user_id = ? OR r.division_id = ?))))`,
-    [id, user.division_id, user.id, user.id, user.division_id],
+    `SELECT ${DOCUMENT_COLUMNS}, d.content,
+            EXISTS (SELECT 1 FROM document_recipients r
+                    WHERE r.document_id = d.id AND (r.user_id = ? OR r.division_id = ?)) AS is_recipient
+     ${DOCUMENT_FROM}
+     WHERE d.id = ?`,
+    [user.id, user.division_id, id],
   );
   if (!doc) throw notFound();
+  assertWorkspaceAccess(user, doc, { allowRecipients: true });
+  delete doc.is_recipient;
   return doc;
 }
 
@@ -65,11 +78,12 @@ async function lockOwnDocument(conn, user, id) {
   const [[doc]] = await conn.query(
     `SELECT d.*, dv.code AS division_code
      FROM documents d JOIN divisions dv ON dv.id = d.division_id
-     WHERE d.id = ? AND d.division_id = ?
+     WHERE d.id = ?
      FOR UPDATE`,
-    [id, user.division_id],
+    [id],
   );
-  if (!doc || (doc.status === 'DRAFT' && doc.created_by !== user.id)) throw notFound();
+  if (!doc) throw notFound();
+  assertWorkspaceAccess(user, doc, { allowRecipients: false });
   return doc;
 }
 
