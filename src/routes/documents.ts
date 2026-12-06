@@ -1,66 +1,69 @@
 import { Router, type Request, type RequestHandler } from 'express';
-import { HttpError, notFound } from '../errors.ts';
+import { notFound } from '../errors.ts';
 import * as documents from '../services/documents.ts';
 import * as korin from '../services/korin.ts';
 import { requireApprover } from '../rbac.ts';
-import { DOCUMENT_STATUSES, type DocumentStatus } from '../types.ts';
-
-type Body = Record<string, unknown> | undefined;
-
-function badRequest(message: string) {
-  return new HttpError(400, message);
-}
+import { DOCUMENT_STATUSES } from '../types.ts';
+import { absent, id, paging, parse, z } from '../validation.ts';
 
 function documentId(req: Request): number {
-  const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) throw notFound();
-  return id;
-}
-
-function optionalString(body: Body, key: string, { required = false, max }: { required?: boolean; max?: number } = {}): string | undefined {
-  const value = body?.[key];
-  if (value === undefined || value === null) {
-    if (required) throw badRequest(`${key} wajib diisi`);
-    return undefined;
-  }
-  if (typeof value !== 'string' || (required && value.trim() === '')) throw badRequest(`${key} tidak valid`);
-  if (max && value.length > max) throw badRequest(`${key} maksimal ${max} karakter`);
+  const value = Number(req.params.id);
+  if (!Number.isSafeInteger(value) || value <= 0) throw notFound();
   return value;
 }
 
-function optionalId(body: Body, key: string, { required = false } = {}): number | undefined {
-  const value = body?.[key];
-  if (value === undefined || value === null) {
-    if (required) throw badRequest(`${key} wajib diisi`);
-    return undefined;
-  }
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw badRequest(`${key} tidak valid`);
-  return value;
-}
+const string = (field: string, max?: number) => {
+  const base = z.string({ error: (iss) => (iss.input == null ? `${field} wajib diisi` : `${field} tidak valid`) });
+  return max ? base.max(max, `${field} maksimal ${max} karakter`) : base;
+};
+
+const required = (field: string, max?: number) => string(field, max).refine((v) => v.trim() !== '', `${field} tidak valid`);
 
 // recipient_division_id: a positive id, null to clear it, or absent to leave it unchanged.
-function recipientDivision(body: Body): number | null | undefined {
-  if (!body || !('recipient_division_id' in body)) return undefined;
-  if (body.recipient_division_id === null) return null;
-  return optionalId(body, 'recipient_division_id');
-}
+const recipient = id('recipient_division_id').nullable().optional();
+
+const listQuery = paging.extend({
+  status: z.enum(DOCUMENT_STATUSES, { error: 'status tidak valid' }).optional(),
+});
+
+const createBody = z.object({
+  title: required('title', 255),
+  content: absent(string('content')),
+  category_id: id('category_id'),
+  recipient_division_id: recipient,
+});
+
+const updateBody = z.object({
+  title: absent(string('title', 255)),
+  content: absent(string('content')),
+  category_id: absent(id('category_id')),
+  recipient_division_id: recipient,
+});
+
+const noteBody = z.object({ note: required('note') });
+const optionalNoteBody = z.object({ note: absent(string('note')) });
+
+// FR-11: division_id is the receiving division ('' or null means "not chosen yet",
+// answered by the service with its own message); note is the disposition note.
+const korinBody = z.object({
+  division_id: z.preprocess((v) => (v === '' ? null : v), id('division_id').nullish()),
+  note: absent(string('note', 2000)),
+});
 
 export const documentsRouter = Router();
 
 documentsRouter.get('/', async (req, res) => {
-  const status = req.query.status as DocumentStatus | undefined;
-  if (status !== undefined && !DOCUMENT_STATUSES.includes(status)) throw badRequest('status tidak valid');
-  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
-  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const { status, limit, offset } = parse(listQuery, req.query);
   res.json({ data: await documents.listDocuments(req.user, { status, limit, offset }) });
 });
 
 documentsRouter.post('/', async (req, res) => {
+  const body = parse(createBody, req.body);
   const doc = await documents.createDocument(req.user, {
-    title: optionalString(req.body, 'title', { required: true, max: 255 })!,
-    content: optionalString(req.body, 'content'),
-    categoryId: optionalId(req.body, 'category_id', { required: true })!,
-    recipientDivisionId: recipientDivision(req.body) ?? null,
+    title: body.title,
+    content: body.content,
+    categoryId: body.category_id,
+    recipientDivisionId: body.recipient_division_id ?? null,
   });
   res.status(201).json({ data: doc });
 });
@@ -77,24 +80,21 @@ documentsRouter.get('/:id/history', history);
 documentsRouter.get('/:id/logs', history);
 
 documentsRouter.patch('/:id', async (req, res) => {
+  const body = parse(updateBody, req.body);
   const doc = await documents.updateDocument(req.user, documentId(req), {
-    title: optionalString(req.body, 'title', { max: 255 }),
-    content: optionalString(req.body, 'content'),
-    categoryId: optionalId(req.body, 'category_id'),
-    recipientDivisionId: recipientDivision(req.body),
+    title: body.title,
+    content: body.content,
+    categoryId: body.category_id,
+    recipientDivisionId: body.recipient_division_id,
   });
   res.json({ data: doc });
 });
 
-// FR-11: KORIN. division_id is the receiving division; note is the disposition note.
 documentsRouter.post('/:id/korin', async (req, res) => {
-  const divisionId = req.body?.division_id;
-  if (divisionId !== undefined && divisionId !== null && divisionId !== '' && (typeof divisionId !== 'number' || !Number.isSafeInteger(divisionId) || divisionId <= 0)) {
-    throw badRequest('division_id tidak valid');
-  }
+  const body = parse(korinBody, req.body);
   const data = await korin.sendKorin(req.user, documentId(req), {
-    divisionId: (divisionId as number) || null,
-    note: optionalString(req.body, 'note', { max: 2000 })?.trim() || null,
+    divisionId: body.division_id ?? null,
+    note: body.note?.trim() || null,
   });
   res.status(201).json({ data });
 });
@@ -113,17 +113,17 @@ documentsRouter.post('/:id/submit', async (req, res) => {
 });
 
 documentsRouter.post('/:id/request-revision', requireApprover, async (req, res) => {
-  const note = optionalString(req.body, 'note', { required: true })!;
+  const { note } = parse(noteBody, req.body);
   res.json({ data: await documents.requestRevision(req.user, documentId(req), { note }) });
 });
 
 documentsRouter.post('/:id/reject', requireApprover, async (req, res) => {
-  const note = optionalString(req.body, 'note', { required: true })!;
+  const { note } = parse(noteBody, req.body);
   res.json({ data: await documents.rejectDocument(req.user, documentId(req), { note }) });
 });
 
 documentsRouter.post('/:id/cancel', async (req, res) => {
-  const note = optionalString(req.body, 'note');
+  const { note } = parse(optionalNoteBody, req.body);
   res.json({ data: await documents.cancelDocument(req.user, documentId(req), { note }) });
 });
 

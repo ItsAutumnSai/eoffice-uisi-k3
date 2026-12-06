@@ -6,9 +6,9 @@ import { Router, type Request } from 'express';
 import { requireAdmin } from '../auth.ts';
 import { pool, type ResultSetHeader, type RowDataPacket } from '../db.ts';
 import { HttpError, conflict, errno, notFound } from '../errors.ts';
-import { ROLES, type Role } from '../types.ts';
+import { ROLES } from '../types.ts';
+import { absent, id, parse, text, z } from '../validation.ts';
 
-type Body = Record<string, unknown> | undefined;
 const MIN_PASSWORD = 8;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_RE = /^[A-Z0-9]{1,10}$/;
@@ -16,81 +16,66 @@ const CODE_RE = /^[A-Z0-9]{1,10}$/;
 const badRequest = (message: string) => new HttpError(400, message);
 
 function idParam(req: Request): number {
-  const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) throw notFound('Data tidak ditemukan');
-  return id;
-}
-
-function text(body: Body, key: string, label: string, { required = false, max }: { required?: boolean; max: number }): string | undefined {
-  const value = body?.[key];
-  if (value === undefined || value === null) {
-    if (required) throw badRequest(`${label} wajib diisi`);
-    return undefined;
-  }
-  if (typeof value !== 'string') throw badRequest(`${label} tidak valid`);
-  const trimmed = value.trim();
-  if (!trimmed) throw badRequest(`${label} wajib diisi`);
-  if (trimmed.length > max) throw badRequest(`${label} maksimal ${max} karakter`);
-  return trimmed;
-}
-
-function bool(body: Body, key: string, label: string): boolean | undefined {
-  const value = body?.[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'boolean') throw badRequest(`${label} tidak valid`);
+  const value = Number(req.params.id);
+  if (!Number.isSafeInteger(value) || value <= 0) throw notFound('Data tidak ditemukan');
   return value;
 }
 
-function divisionCode(body: Body, required: boolean): string | undefined {
-  const code = text(body, 'code', 'Kode divisi', { required, max: 10 })?.toUpperCase();
-  if (code !== undefined && !CODE_RE.test(code)) {
-    throw badRequest('Kode divisi hanya boleh huruf dan angka, maksimal 10 karakter');
-  }
-  return code;
-}
+const divisionCode = text('Kode divisi', 10)
+  .toUpperCase()
+  .regex(CODE_RE, 'Kode divisi hanya boleh huruf dan angka, maksimal 10 karakter');
+const email = text('Email', 190).toLowerCase().regex(EMAIL_RE, 'Format email tidak valid');
+const role = z.enum(ROLES, { error: `Peran harus salah satu dari: ${ROLES.join(', ')}` });
+const division = id('division_id', { missingMessage: 'Divisi wajib dipilih', invalidMessage: 'Divisi tidak valid' });
+const flag = (label: string) => z.boolean({ error: `${label} tidak valid` }).optional();
 
-function email(body: Body, required: boolean): string | undefined {
-  const value = text(body, 'email', 'Email', { required, max: 190 })?.toLowerCase();
-  if (value !== undefined && !EMAIL_RE.test(value)) throw badRequest('Format email tidak valid');
-  return value;
-}
+// Optional admin-chosen password; empty means "generate one".
+const password = z.preprocess(
+  (v) => (v === '' || v === null ? undefined : v),
+  z.string({ error: `Kata sandi minimal ${MIN_PASSWORD} karakter` })
+    .min(MIN_PASSWORD, `Kata sandi minimal ${MIN_PASSWORD} karakter`)
+    .max(72, 'Kata sandi maksimal 72 karakter')
+    .optional(),
+);
 
-function role(body: Body): Role | undefined {
-  const value = body?.role as Role | undefined;
-  if (value === undefined) return undefined;
-  if (!ROLES.includes(value)) throw badRequest(`Peran harus salah satu dari: ${ROLES.join(', ')}`);
-  return value;
-}
+const createDivisionBody = z.object({ code: divisionCode, name: text('Nama divisi', 150) });
+const updateDivisionBody = z.object({
+  code: absent(divisionCode),
+  name: absent(text('Nama divisi', 150)),
+  is_active: flag('Status divisi'),
+});
+const createUserBody = z.object({
+  name: text('Nama', 150),
+  email,
+  division_id: division,
+  role: role.optional(),
+  password,
+});
+const updateUserBody = z.object({
+  name: absent(text('Nama', 150)),
+  email: absent(email),
+  division_id: absent(division),
+  role: role.optional(),
+  is_active: flag('Status akun'),
+});
+const resetPasswordBody = z.object({ password });
 
-async function divisionId(body: Body, required: boolean): Promise<number | undefined> {
-  const value = body?.division_id;
-  if (value === undefined || value === null) {
-    if (required) throw badRequest('Divisi wajib dipilih');
-    return undefined;
-  }
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw badRequest('Divisi tidak valid');
+async function assertDivisionExists(value: number | undefined): Promise<void> {
+  if (value === undefined) return;
   const [[row]] = await pool.query<RowDataPacket[]>('SELECT id FROM divisions WHERE id = ?', [value]);
   if (!row) throw badRequest('Divisi tidak ditemukan');
-  return value;
 }
 
-// Optional admin-chosen password; without one a random temporary password is generated
-// and returned once, so the admin can pass it on.
-function passwordOrGenerated(body: Body): { password: string; generated: boolean } {
-  const value = body?.password;
-  if (value === undefined || value === null || value === '') {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-    const bytes = crypto.randomBytes(12);
-    return { password: [...bytes].map((b) => alphabet[b % alphabet.length]).join(''), generated: true };
-  }
-  if (typeof value !== 'string' || value.length < MIN_PASSWORD) {
-    throw badRequest(`Kata sandi minimal ${MIN_PASSWORD} karakter`);
-  }
-  if (value.length > 72) throw badRequest('Kata sandi maksimal 72 karakter');
-  return { password: value, generated: false };
+// Without a chosen password a random temporary one is generated and returned once,
+// so the admin can pass it on.
+function passwordOrGenerated(chosen: string | undefined): { password: string; generated: boolean } {
+  if (chosen) return { password: chosen, generated: false };
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(12);
+  return { password: [...bytes].map((b) => alphabet[b % alphabet.length]).join(''), generated: true };
 }
 
-function rejectAdminFlag(body: Body): void {
+function rejectAdminFlag(body: { is_admin?: unknown } | undefined): void {
   if (body?.is_admin !== undefined) {
     throw new HttpError(403, 'Hak admin tidak dapat diberikan atau dicabut dari halaman admin');
   }
@@ -144,8 +129,7 @@ adminRouter.get('/divisions', async (_req, res) => {
 });
 
 adminRouter.post('/divisions', async (req, res) => {
-  const code = divisionCode(req.body, true);
-  const name = text(req.body, 'name', 'Nama divisi', { required: true, max: 150 });
+  const { code, name } = parse(createDivisionBody, req.body);
   const [result] = await pool
     .query<ResultSetHeader>('INSERT INTO divisions (code, name) VALUES (?, ?)', [code, name])
     .catch((err) => duplicate(err, `Kode divisi ${code} sudah dipakai`));
@@ -155,16 +139,11 @@ adminRouter.post('/divisions', async (req, res) => {
 adminRouter.patch('/divisions/:id', async (req, res) => {
   const id = idParam(req);
   await getDivision(id);
-  const code = divisionCode(req.body, false);
-  const isActive = bool(req.body, 'is_active', 'Status divisi');
+  const { code, name, is_active: isActive } = parse(updateDivisionBody, req.body);
   if (isActive === false && id === req.user.division_id) {
     throw badRequest('Anda tidak dapat menonaktifkan divisi Anda sendiri');
   }
-  const { sql, values } = setClause({
-    code,
-    name: text(req.body, 'name', 'Nama divisi', { max: 150 }),
-    is_active: isActive,
-  });
+  const { sql, values } = setClause({ code, name, is_active: isActive });
   await pool
     .query(`UPDATE divisions SET ${sql} WHERE id = ?`, [...values, id])
     .catch((err) => duplicate(err, `Kode divisi ${code} sudah dipakai`));
@@ -179,11 +158,11 @@ adminRouter.get('/users', async (_req, res) => {
 
 adminRouter.post('/users', async (req, res) => {
   rejectAdminFlag(req.body);
-  const name = text(req.body, 'name', 'Nama', { required: true, max: 150 });
-  const userEmail = email(req.body, true);
-  const division = await divisionId(req.body, true);
-  const userRole = role(req.body) ?? 'STAFF';
-  const { password, generated } = passwordOrGenerated(req.body);
+  const body = parse(createUserBody, req.body);
+  await assertDivisionExists(body.division_id);
+  const { name, email: userEmail, division_id: division } = body;
+  const userRole = body.role ?? 'STAFF';
+  const { password, generated } = passwordOrGenerated(body.password);
   const hash = await bcrypt.hash(password, 10);
   const [result] = await pool
     .query<ResultSetHeader>(
@@ -201,18 +180,13 @@ adminRouter.patch('/users/:id', async (req, res) => {
   const id = idParam(req);
   rejectAdminFlag(req.body);
   await getUser(id);
-  const isActive = bool(req.body, 'is_active', 'Status akun');
-  if (id === req.user.id && isActive === false) {
+  const body = parse(updateUserBody, req.body);
+  if (id === req.user.id && body.is_active === false) {
     throw badRequest('Anda tidak dapat menonaktifkan akun Anda sendiri');
   }
-  const userEmail = email(req.body, false);
-  const { sql, values } = setClause({
-    name: text(req.body, 'name', 'Nama', { max: 150 }),
-    email: userEmail,
-    division_id: await divisionId(req.body, false),
-    role: role(req.body),
-    is_active: isActive,
-  });
+  await assertDivisionExists(body.division_id);
+  const userEmail = body.email;
+  const { sql, values } = setClause(body);
   await pool
     .query(`UPDATE users SET ${sql} WHERE id = ?`, [...values, id])
     .catch((err) => duplicate(err, `Email ${userEmail} sudah terdaftar`));
@@ -242,7 +216,7 @@ adminRouter.delete('/users/:id', async (req, res) => {
 adminRouter.post('/users/:id/reset-password', async (req, res) => {
   const id = idParam(req);
   await getUser(id);
-  const { password, generated } = passwordOrGenerated(req.body);
+  const { password, generated } = passwordOrGenerated(parse(resetPasswordBody, req.body).password);
   await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(password, 10), id]);
   res.json({ ok: true, ...(generated && { temporary_password: password }) });
 });
