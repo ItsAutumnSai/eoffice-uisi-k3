@@ -119,19 +119,37 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     assert.equal((await login('dosen.baru@uisi.ac.id', 'rahasia-baru')).status, 200);
   });
 
+  test('creates a Kepala Kemahasiswaan and rejects unknown roles', async () => {
+    const res = await api('admin', 'POST', '/api/admin/users', {
+      name: 'Kepala Kemahasiswaan', email: 'kemahasiswaan@uisi.ac.id', division_id: ids.baak,
+      role: 'STUDENT_AFFAIRS_HEAD', password: 'password123',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.data.role, 'STUDENT_AFFAIRS_HEAD');
+    const bad = await api('admin', 'POST', '/api/admin/users', {
+      name: 'X', email: 'y@uisi.ac.id', division_id: ids.baak, role: 'DEKAN', password: 'password123',
+    });
+    assert.equal(bad.status, 400);
+  });
+
   test('deactivating a user blocks login; admins cannot lock themselves out', async () => {
     const off = await api('admin', 'PATCH', `/api/admin/users/${ids.newUser}`, { is_active: false });
     assert.equal(off.status, 200);
     assert.equal(off.body.data.is_active, false);
     assert.equal((await login('dosen.baru@uisi.ac.id', 'rahasia-baru')).status, 401);
 
-    assert.equal((await api('admin', 'PATCH', `/api/admin/users/${ids.admin.id}`, { is_admin: false })).status, 400);
     assert.equal((await api('admin', 'PATCH', `/api/admin/users/${ids.admin.id}`, { is_active: false })).status, 400);
   });
 
-  test('granting admin gives access to the admin API', async () => {
-    const res = await api('admin', 'PATCH', `/api/admin/users/${ids.staff.id}`, { is_admin: true });
-    assert.equal(res.status, 200);
-    assert.equal((await api('staff', 'GET', '/api/admin/users')).status, 200);
+  test('admin rights can never be granted or revoked through the API', async () => {
+    const grant = await api('admin', 'PATCH', `/api/admin/users/${ids.staff.id}`, { is_admin: true });
+    assert.equal(grant.status, 403);
+    const create = await api('admin', 'POST', '/api/admin/users', {
+      name: 'X', email: 'calon.admin@uisi.ac.id', division_id: ids.baak, password: 'password123', is_admin: true,
+    });
+    assert.equal(create.status, 403);
+    const revoke = await api('admin', 'PATCH', `/api/admin/users/${ids.admin.id}`, { is_admin: false });
+    assert.equal(revoke.status, 403);
+    assert.equal((await api('staff', 'GET', '/api/admin/users')).status, 403);
   });
 });

@@ -1,4 +1,5 @@
 // Admin page API: manage divisions and users, reset passwords. Every route needs is_admin.
+// Admin rights themselves are never granted here: only `npm run admin:grant` on the server can.
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
@@ -6,7 +7,7 @@ import { requireAdmin } from '../auth.js';
 import { pool } from '../db.js';
 import { HttpError, conflict, notFound } from '../errors.js';
 
-const ROLES = ['STAFF', 'HEAD'];
+const ROLES = ['STAFF', 'HEAD', 'STUDENT_AFFAIRS_HEAD'];
 const MIN_PASSWORD = 8;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_RE = /^[A-Z0-9]{1,10}$/;
@@ -56,7 +57,7 @@ function email(body, required) {
 function role(body) {
   const value = body?.role;
   if (value === undefined) return undefined;
-  if (!ROLES.includes(value)) throw badRequest('Peran harus STAFF atau HEAD');
+  if (!ROLES.includes(value)) throw badRequest(`Peran harus salah satu dari: ${ROLES.join(', ')}`);
   return value;
 }
 
@@ -86,6 +87,12 @@ function passwordOrGenerated(body) {
   }
   if (value.length > 72) throw badRequest('Kata sandi maksimal 72 karakter');
   return { password: value, generated: false };
+}
+
+function rejectAdminFlag(body) {
+  if (body?.is_admin !== undefined) {
+    throw new HttpError(403, 'Hak admin tidak dapat diberikan atau dicabut dari halaman admin');
+  }
 }
 
 function duplicate(err, message) {
@@ -165,22 +172,22 @@ adminRouter.patch('/divisions/:id', async (req, res) => {
 
 // ---------- Users ----------
 adminRouter.get('/users', async (_req, res) => {
-  const [rows] = await pool.query(`${USER_SELECT} ORDER BY d.name, u.role = 'HEAD' DESC, u.name`);
+  const [rows] = await pool.query(`${USER_SELECT} ORDER BY d.name, FIELD(u.role, 'HEAD', 'STUDENT_AFFAIRS_HEAD', 'STAFF'), u.name`);
   res.json({ data: rows.map((r) => bools(r, 'is_admin', 'is_active')) });
 });
 
 adminRouter.post('/users', async (req, res) => {
+  rejectAdminFlag(req.body);
   const name = text(req.body, 'name', 'Nama', { required: true, max: 150 });
   const userEmail = email(req.body, true);
   const division = await divisionId(req.body, true);
   const userRole = role(req.body) ?? 'STAFF';
-  const isAdmin = bool(req.body, 'is_admin', 'Status admin') ?? false;
   const { password, generated } = passwordOrGenerated(req.body);
   const hash = await bcrypt.hash(password, 10);
   const [result] = await pool
     .query(
-      `INSERT INTO users (division_id, name, email, password_hash, role, is_admin) VALUES (?, ?, ?, ?, ?, ?)`,
-      [division, name, userEmail, hash, userRole, isAdmin],
+      `INSERT INTO users (division_id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`,
+      [division, name, userEmail, hash, userRole],
     )
     .catch((err) => duplicate(err, `Email ${userEmail} sudah terdaftar`));
   res.status(201).json({
@@ -191,11 +198,11 @@ adminRouter.post('/users', async (req, res) => {
 
 adminRouter.patch('/users/:id', async (req, res) => {
   const id = idParam(req);
+  rejectAdminFlag(req.body);
   await getUser(id);
   const isActive = bool(req.body, 'is_active', 'Status akun');
-  const isAdmin = bool(req.body, 'is_admin', 'Status admin');
-  if (id === req.user.id && (isActive === false || isAdmin === false)) {
-    throw badRequest('Anda tidak dapat menonaktifkan akun atau mencabut hak admin Anda sendiri');
+  if (id === req.user.id && isActive === false) {
+    throw badRequest('Anda tidak dapat menonaktifkan akun Anda sendiri');
   }
   const userEmail = email(req.body, false);
   const { sql, values } = setClause({
@@ -203,7 +210,6 @@ adminRouter.patch('/users/:id', async (req, res) => {
     email: userEmail,
     division_id: await divisionId(req.body, false),
     role: role(req.body),
-    is_admin: isAdmin,
     is_active: isActive,
   });
   await pool
