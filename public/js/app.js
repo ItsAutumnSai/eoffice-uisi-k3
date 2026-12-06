@@ -555,14 +555,39 @@ function paper(doc, { editable = false, categoryName = '' } = {}) {
   </article>`;
 }
 
+// ---------- Status timeline (FR-07) ----------
+// Node colours: green approved, yellow waiting for approval, red rejected, blue revision.
+const TONE = { APPROVED: 'ok', SUBMITTED: 'warn', REJECTED: 'danger', REVISION_REQUESTED: 'info', CANCELLED: 'muted', DRAFT: 'muted' };
+
+function renderTimeline(logs) {
+  if (!logs.length) return '<p class="sub">Belum ada riwayat</p>';
+  return `<ol class="timeline">${logs.map((l, i) => {
+    const last = i === logs.length - 1;
+    const status = l.status_to ?? l.status_from;
+    const released = ['REJECT', 'CANCEL'].includes(l.action_type) && l.archive_number;
+    const actorRole = roleLabel({ role: l.user_role, division_name: l.user_division_name });
+    return `
+      <li class="tl-item tone-${TONE[status] ?? 'muted'}${last ? ' current' : ''}"${last ? ' aria-current="step"' : ''}>
+        <span class="tl-dot" aria-hidden="true"></span>
+        <div class="tl-body">
+          <div class="tl-head"><strong>${esc(STATUS_LABEL[status] ?? status)}</strong>${last ? '<span class="tl-now">Status terakhir</span>' : ''}</div>
+          <div>${esc(ACTION_LABEL[l.action_type] ?? l.action_type)}</div>
+          <div class="sub">${esc(fmtDate(l.created_at))} WIB</div>
+          <div class="sub">${esc(l.user_name)} · ${esc(actorRole)}</div>
+          ${l.note ? `<div class="tl-note"><strong>${l.action_type === 'REJECT' ? 'Alasan penolakan' : 'Catatan'}:</strong> ${esc(l.note)}</div>` : ''}
+          ${released ? `<div class="tl-released">Nomor surat ${esc(l.archive_number.replace(/\/REV\.\d+$/, ''))} telah dilepas dan dapat digunakan kembali oleh surat berikutnya.</div>` : ''}
+        </div>
+      </li>`;
+  }).join('')}</ol>`;
+}
+
 // ---------- Document detail / review ----------
 async function renderDetail(id) {
   const user = memorySession.user;
   renderShell({ active: 'dokumen', crumb: 'Detail Dokumen', body: '<div class="card"><div class="state"><div class="skeleton" style="width:50%"></div></div></div>' });
   let doc;
-  let logs = [];
   try {
-    [{ data: doc }, { data: logs }] = await Promise.all([api(`/api/documents/${id}`), api(`/api/documents/${id}/logs`)]);
+    ({ data: doc } = await api(`/api/documents/${id}`));
   } catch (err) {
     if (err.status === 401) return;
     $('.content').innerHTML = `<div class="card"><div class="state error"><div class="ic">${I.x}</div>
@@ -575,7 +600,6 @@ async function renderDetail(id) {
   const isHead = user.role === 'HEAD' && doc.division_id === user.division_id;
   const isAuthor = doc.created_by === user.id;
   const reviewing = isHead && doc.status === 'SUBMITTED';
-  const lastNote = [...logs].reverse().find((l) => l.note && ['REQUEST_REVISION', 'REJECT'].includes(l.action_type));
   const crumb = reviewing ? 'Review dan Persetujuan' : 'Detail Dokumen';
   $('.crumbs strong').textContent = crumb;
   document.title = `${doc.title} · E-Office UISI`;
@@ -608,7 +632,7 @@ async function renderDetail(id) {
 
   $('.content').innerHTML = `
     <div><a class="btn btn-sm" href="${isHead ? '#/' : '#/dokumen'}">${I.arrowLeft}Kembali</a></div>
-    ${lastNote && ['REVISION_REQUESTED', 'REJECTED'].includes(doc.status) ? `<div class="note-box"><strong>${esc(ACTION_LABEL[lastNote.action_type])} oleh ${esc(lastNote.user_name)}:</strong> ${esc(lastNote.note)}</div>` : ''}
+    <div id="note-slot"></div>
     <div class="split">
       <section class="card">
         <div class="preview-head"><div><strong>Pratinjau dokumen</strong><span class="sub">${esc(doc.archive_number ?? 'Belum bernomor')} · ${esc(doc.category_name)}</span></div><span class="chip">A4 · ${esc(doc.category_name)}</span></div>
@@ -624,11 +648,30 @@ async function renderDetail(id) {
           <div class="kv"><div class="k">Tanggal pengajuan</div><div class="v">${esc(fmtDate(doc.submitted_at))}</div></div>
         </div></div>
         ${actions.join('')}
-        <div class="panel"><h3>Riwayat</h3><div class="body">
-          <ul class="timeline">${logs.map((l) => `<li><strong>${esc(ACTION_LABEL[l.action_type] ?? l.action_type)}</strong><span class="sub">${esc(l.user_name)} · ${esc(fmtDate(l.created_at))}</span>${l.note ? `<span>“${esc(l.note)}”</span>` : ''}</li>`).join('') || '<li class="sub">Belum ada riwayat</li>'}</ul>
-        </div></div>
+        <div class="panel"><h3>Riwayat perjalanan surat</h3><div class="body" id="history"></div></div>
       </aside>
     </div>`;
+
+  // FR-07: the history loads on its own, so a failure here does not hide the letter.
+  async function loadHistory() {
+    const box = $('#history');
+    if (!box) return;
+    box.innerHTML = `<div class="tl-loading" role="status" aria-live="polite"><span class="spinner dark"></span>Memuat riwayat dokumen…</div>`;
+    try {
+      const { data: logs } = await api(`/api/documents/${doc.id}/history`);
+      box.innerHTML = renderTimeline(logs);
+      const lastNote = [...logs].reverse().find((l) => l.note && ['REQUEST_REVISION', 'REJECT'].includes(l.action_type));
+      if (lastNote && ['REVISION_REQUESTED', 'REJECTED'].includes(doc.status)) {
+        $('#note-slot').innerHTML = `<div class="note-box"><strong>${esc(ACTION_LABEL[lastNote.action_type])} oleh ${esc(lastNote.user_name)}:</strong> ${esc(lastNote.note)}</div>`;
+      }
+    } catch (err) {
+      if (err.status === 401) return;
+      box.innerHTML = `<div class="tl-error" role="alert">${I.alert}<div><strong>Gagal memuat riwayat dokumen</strong><span>${esc(err.message)}</span></div></div>
+        <button type="button" class="btn btn-sm" id="history-retry">${I.arrow}Muat Ulang</button>`;
+      $('#history-retry').addEventListener('click', loadHistory);
+    }
+  }
+  loadHistory();
 
   $$('[data-act]').forEach((btn) => btn.addEventListener('click', async () => {
     const act = btn.dataset.act;

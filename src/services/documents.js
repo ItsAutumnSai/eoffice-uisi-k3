@@ -285,13 +285,17 @@ export async function approveDocument(user, id) {
   });
 }
 
-// Status history of a document the user can open (same access rule as getDocument).
+// FR-07: status history of a document the user can open (same access rule as getDocument:
+// 404 if it does not exist, 403 outside the workspace). Each row names the actor and their
+// role (jabatan); reject/cancel rows keep the number that was released.
 export async function listDocumentLogs(user, id) {
   await getDocument(user, id);
   const [rows] = await pool.query(
     `SELECT l.id, l.action_type, l.status_from, l.status_to, l.archive_number, l.note, l.created_at,
-            u.name AS user_name
-     FROM document_logs l JOIN users u ON u.id = l.user_id
+            u.name AS user_name, u.role AS user_role, ud.name AS user_division_name
+     FROM document_logs l
+     JOIN users u ON u.id = l.user_id
+     JOIN divisions ud ON ud.id = u.division_id
      WHERE l.document_id = ?
      ORDER BY l.created_at, l.id`,
     [id],

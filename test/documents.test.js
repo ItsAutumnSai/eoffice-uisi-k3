@@ -162,6 +162,63 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
   });
 
+  describe('FR-07 status history', () => {
+    test('history lists every step with actor, role, note and the released number', async () => {
+      const d = await draft('kiStaff', 'Riwayat');
+      const number = (await submit('kiStaff', d.id)).body.data.archive_number;
+      await api('kiHead', 'POST', `/api/documents/${d.id}/reject`, { note: 'Lampiran belum ada' });
+
+      const res = await api('kiStaff', 'GET', `/api/documents/${d.id}/history`);
+      assert.equal(res.status, 200);
+      const steps = res.body.data;
+      assert.deepEqual(steps.map((l) => l.action_type), ['CREATE', 'SUBMIT', 'REJECT']);
+      assert.deepEqual(steps.map((l) => l.status_to), ['DRAFT', 'SUBMITTED', 'REJECTED']);
+      const reject = steps[2];
+      assert.equal(reject.user_role, 'HEAD');
+      assert.equal(reject.user_division_name, 'Kantor Internasional');
+      assert.equal(reject.note, 'Lampiran belum ada');
+      assert.equal(reject.archive_number, number, 'the released number is kept in the log');
+      assert.equal(steps[0].user_role, 'STAFF');
+      assert.ok(steps.every((l) => l.created_at && l.user_name));
+
+      assert.deepEqual((await api('kiStaff', 'GET', `/api/documents/${d.id}/logs`)).body, res.body, '/logs stays as an alias');
+      // Resubmitting takes the released number back, leaving the pool as other tests expect.
+      assert.equal((await submit('kiStaff', d.id)).body.data.archive_number, number);
+    });
+
+    test('history is 404 for a missing document and 403 for another division', async () => {
+      assert.equal((await api('kiStaff', 'GET', '/api/documents/99999999/history')).status, 404);
+      const keu = await draft('keuStaff', 'Riwayat KEU');
+      await submit('keuStaff', keu.id);
+      const res = await api('kiStaff', 'GET', `/api/documents/${keu.id}/history`);
+      assert.equal(res.status, 403);
+      assert.equal(res.body.error, 'Akses Ditolak: Dokumen ini berada di luar ruang kerja divisi Anda');
+    });
+
+    test('if writing the history fails, the status change is rolled back too', async (t) => {
+      const d = await draft('kiStaff', 'Gagal log');
+      try {
+        await pool.query(`CREATE TRIGGER tg_fail_submit_log BEFORE INSERT ON document_logs FOR EACH ROW
+          BEGIN IF NEW.action_type = 'SUBMIT' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'log gagal'; END IF; END`);
+      } catch (err) {
+        t.skip(`cannot create a trigger here: ${err.message}`);
+        return;
+      }
+      try {
+        const [[before]] = await pool.query('SELECT COUNT(*) AS n FROM letter_numbers');
+        const res = await submit('kiStaff', d.id);
+        assert.equal(res.status, 500);
+        const after = (await api('kiStaff', 'GET', `/api/documents/${d.id}`)).body.data;
+        assert.equal(after.status, 'DRAFT');
+        assert.equal(after.archive_number, null);
+        const [[afterCount]] = await pool.query('SELECT COUNT(*) AS n FROM letter_numbers');
+        assert.equal(afterCount.n, before.n, 'no number consumed');
+      } finally {
+        await pool.query('DROP TRIGGER IF EXISTS tg_fail_submit_log');
+      }
+    });
+  });
+
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
       const [[{ n }]] = await pool.query(

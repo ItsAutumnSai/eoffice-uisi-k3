@@ -316,8 +316,33 @@ tbody tr:hover td { background: var(--bg); }
 .toolbar svg { width: 16px; height: 16px; }
 .toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
 .panel-foot { display: flex; justify-content: space-between; padding: 10px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
-.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-size: 13px; }
-.timeline li { display: grid; gap: 2px; padding-left: 14px; border-left: 2px solid var(--line); }
+.timeline { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.tl-item { position: relative; display: grid; grid-template-columns: 16px 1fr; gap: 10px; padding-bottom: 16px; }
+.tl-item:last-child { padding-bottom: 0; }
+.tl-item:not(:last-child)::before { content: ''; position: absolute; left: 7px; top: 16px; bottom: 0; width: 2px; background: var(--line); }
+.tl-dot { width: 16px; height: 16px; border-radius: 50%; margin-top: 1px; border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--line-2); background: var(--line-2); }
+.tl-body { display: grid; gap: 2px; min-width: 0; }
+.tl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tl-now { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--field); color: var(--muted); }
+.tone-ok .tl-dot { background: var(--ok-ink); box-shadow: 0 0 0 1px var(--ok-line); }
+.tone-warn .tl-dot { background: #d97706; box-shadow: 0 0 0 1px var(--warn-line); }
+.tone-danger .tl-dot { background: var(--brand); box-shadow: 0 0 0 1px var(--brand-line); }
+.tone-info .tl-dot { background: var(--info-ink); box-shadow: 0 0 0 1px var(--info-line); }
+.tl-item.current .tl-dot { box-shadow: 0 0 0 4px var(--field); }
+.tl-item.current.tone-ok .tl-dot { box-shadow: 0 0 0 4px var(--ok-bg); }
+.tl-item.current.tone-warn .tl-dot { box-shadow: 0 0 0 4px var(--warn-bg); }
+.tl-item.current.tone-danger .tl-dot { box-shadow: 0 0 0 4px var(--brand-soft); }
+.tl-item.current.tone-info .tl-dot { box-shadow: 0 0 0 4px var(--info-bg); }
+.current.tone-ok .tl-now { background: var(--ok-bg); color: var(--ok-ink); }
+.current.tone-warn .tl-now { background: var(--warn-bg); color: var(--warn-ink); }
+.current.tone-danger .tl-now { background: var(--brand-soft); color: var(--brand); }
+.current.tone-info .tl-now { background: var(--info-bg); color: var(--info-ink); }
+.tl-note { margin-top: 4px; padding: 6px 8px; background: var(--field); border-radius: var(--radius); }
+.tl-released { margin-top: 4px; padding: 6px 8px; background: var(--brand-soft); color: #991b1b; border-radius: var(--radius); }
+.tl-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.tl-error { display: flex; gap: 8px; color: #991b1b; font-size: 13px; }
+.tl-error svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--brand); }
+.tl-error strong, .tl-error span { display: block; }
 .note-box { background: var(--info-bg); border: 1px solid var(--info-line); color: var(--info-ink); border-radius: var(--radius); padding: 10px 12px; font-size: 13px; }
 
 .toast {
