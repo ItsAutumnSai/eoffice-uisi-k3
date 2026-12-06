@@ -8,15 +8,15 @@ import { listInbox } from './services/korin.ts';
 import { documentsRouter } from './routes/documents.ts';
 import { googleEnabled, googleRouter } from './google.ts';
 
-const PUBLIC_DIR = path.resolve(import.meta.dirname, '../public');
+// The Vue web app, built by `npm run build` into web/dist.
+const WEB_DIR = path.resolve(import.meta.dirname, process.env.WEB_DIST ?? '../web/dist');
 
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '5mb' }));
 
-  // Frontend (login + division workspace). Static files, no build step.
-  app.use(express.static(PUBLIC_DIR));
+  app.use(express.static(WEB_DIR));
 
   // Liveness/readiness probe for Docker or a load balancer.
   app.get('/healthz', async (_req, res) => {

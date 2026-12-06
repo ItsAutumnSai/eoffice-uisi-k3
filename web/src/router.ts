@@ -1,14 +1,16 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import AppShell from './components/AppShell.vue';
-import AdminView from './views/AdminView.vue';
 import { useSession } from './stores/session';
 import { useUi } from './stores/ui';
 import DocumentDetailView from './views/DocumentDetailView.vue';
 import DocumentListView from './views/DocumentListView.vue';
-import EditorView from './views/EditorView.vue';
 import KorinInboxView from './views/KorinInboxView.vue';
 import LoginView from './views/LoginView.vue';
 import SsoView from './views/SsoView.vue';
+
+// The editor (TipTap) and the admin pages load on first use.
+const EditorView = () => import('./views/EditorView.vue');
+const AdminView = () => import('./views/AdminView.vue');
 
 // Hash URLs (#/dokumen/5) keep old links working and let Google sign-in return to /#/sso.
 export const router = createRouter({

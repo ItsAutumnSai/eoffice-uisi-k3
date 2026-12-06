@@ -1,6 +1,6 @@
 # eoffice-uisi-k3
 
-E-Office web app (Node.js + TypeScript + Express + MySQL 8) with a no-build frontend in `public/`.
+E-Office web app: a Vue 3 + Vite frontend (`web/`) on a Node.js + TypeScript + Express API with MySQL 8.
 The backend runs its `.ts` files directly on Node 24+ (type stripping), so there is no compile step; `npm run typecheck` runs `tsc`.
 Target architecture: [docs/architecture.html](docs/architecture.html).
 Implemented so far: **FR-10** division workspaces and **FR-05** archive numbering (including the FR-02 transaction lock).
@@ -14,8 +14,11 @@ cp .env.example .env      # fill in DB_PASSWORD and JWT_SECRET
 npm install
 npm run db:migrate        # apply db/migrations
 npm run db:seed           # dummy divisions, users, archive-code catalog
-npm run dev               # http://localhost:3000  (login page + workspace)
+npm run build             # build the web app into web/dist
+npm run dev               # http://localhost:3000  (API + the built web app)
 ```
+
+While working on the frontend, run `npm run web:dev` next to `npm run dev` and open http://localhost:5173: Vite reloads on every change and forwards `/api` to port 3000.
 
 `npm run db:fresh` drops every table, then migrates and seeds again.
 `npm run erd` regenerates `docs/erd.svg` and `docs/erd.png` from the live schema (needs `google-chrome`).
@@ -26,7 +29,7 @@ To make an existing account an admin (e.g. the first real admin): `npm run admin
 
 ## Frontend
 
-`public/` is served by the same Express app, so there is nothing to build. The pages follow the Figma file *E-Office* (Instrument Sans, `#27272a` / `#cb3737`):
+`web/` is a Vue 3 app (Vue Router with hash URLs, Pinia for the session) built by Vite into `web/dist`, which Express serves. The letter editor is TipTap. The pages follow the Figma file *E-Office* (Instrument Sans, `#27272a` / `#cb3737`):
 
 - **Login** (`#/login`): email + password against `POST /api/auth/login`. "Ingat saya" keeps the token in `localStorage`, otherwise `sessionStorage`. The Google button signs in with Google when it is configured (see below).
 - **Beranda** (`#/`): HEAD sees the approval queue (submitted documents of their division), STAFF sees their own letters and drafts.
@@ -35,7 +38,7 @@ To make an existing account an admin (e.g. the first real admin): `npm run admin
 - **Detail / review** (`#/dokumen/:id`): letter preview, a vertical status timeline (FR-07, `GET /api/documents/:id/history`: status, date and time, actor with role, notes; the latest step is green when approved, yellow while waiting, red when rejected, and a rejection shows the reason and the released number), and approve / request revision / reject (HEAD) or submit / cancel (author).
 - **Admin** (`#/admin`, `#/admin/divisi`, admins only): list users (filter by division and role, search by name or email), add and edit them (division, role, active), reset passwords, and add or edit divisions and their archive code. Leaving the password empty generates a temporary one that is shown once. Users without documents or history can be deleted permanently; users with history can only be deactivated, so the audit trail stays intact. Admins cannot deactivate or delete themselves, delete other admins, or deactivate their own division. Admin rights cannot be granted or revoked from the page or API; only `npm run admin:grant` on the server can. Roles: `STAFF` (Staf), `HEAD` (Kepala Divisi), `STUDENT_AFFAIRS_HEAD` (Kepala Kemahasiswaan; its permissions come in a later FR, until then it has no approval rights). API: `/api/admin/users` (GET, POST, PATCH and DELETE `/:id`), `/api/admin/users/:id/reset-password`, `/api/admin/divisions` (GET, POST, PATCH `/:id`).
 - **KORIN** (FR-11): an approved letter can be sent to another division from its detail page (`POST /api/documents/:id/korin` with `division_id` and an optional disposition `note`). It appears in that division's **Kotak Masuk KORIN** (`#/korin`, `GET /api/korin/inbox`) with an unread badge, and the receiving division can open the letter and its history. Drafts, letters waiting for approval and rejected letters cannot be sent.
-- **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template with a small rich-text toolbar. Content is sanitized to a tag allowlist before it is saved or shown. Fields: Perihal, Kategori Kode Arsip and an optional Divisi/Penerima Tujuan (`GET /api/divisions`, printed as "Kepada"). Saving or submitting with an empty Perihal, Kategori or letter body is blocked and the empty fields are highlighted; the API also refuses to submit an empty letter.
+- **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template, written with TipTap. Its schema only allows paragraphs, bold, italic, underline, an H3 heading, lists and quotes, so pasted content cannot bring in anything else; the HTML is also sanitized to a tag allowlist before it is saved or shown. Fields: Perihal, Kategori Kode Arsip and an optional Divisi/Penerima Tujuan (`GET /api/divisions`, printed as "Kepada"). Saving or submitting with an empty Perihal, Kategori or letter body is blocked and the empty fields are highlighted; the API also refuses to submit an empty letter.
 
 ## Google sign-in
 
@@ -56,7 +59,7 @@ docker compose run --rm app node scripts/seed.ts   # optional dummy data
 
 The app is published on `APP_PORT` (default 3000). Compose starts MySQL, applies migrations once, then starts the app. `GET /healthz` checks the app and its database connection.
 
-Without Docker: `npm ci --omit=dev && npm run db:migrate && npm start` with `WEB_CONCURRENCY=0` in `.env`.
+Without Docker: `npm ci && npm run build && npm run db:migrate && npm start` with `WEB_CONCURRENCY=0` in `.env`.
 
 ### Scaling
 
