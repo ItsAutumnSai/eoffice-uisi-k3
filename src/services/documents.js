@@ -248,3 +248,17 @@ export async function approveDocument(user, id) {
     return getDocument(user, id, conn);
   });
 }
+
+// Status history of a document the user can open (same access rule as getDocument).
+export async function listDocumentLogs(user, id) {
+  await getDocument(user, id);
+  const [rows] = await pool.query(
+    `SELECT l.id, l.action_type, l.status_from, l.status_to, l.archive_number, l.note, l.created_at,
+            u.name AS user_name
+     FROM document_logs l JOIN users u ON u.id = l.user_id
+     WHERE l.document_id = ?
+     ORDER BY l.created_at, l.id`,
+    [id],
+  );
+  return rows;
+}

@@ -1,6 +1,6 @@
 # eoffice-uisi-k3
 
-E-Office web app backend (Node.js + Express + MySQL 8).
+E-Office web app (Node.js + Express + MySQL 8) with a no-build frontend in `public/`.
 Implemented so far: **FR-10** division workspaces and **FR-05** archive numbering (including the FR-02 transaction lock).
 
 ![ERD](docs/erd.png)
@@ -12,13 +12,43 @@ cp .env.example .env      # fill in DB_PASSWORD and JWT_SECRET
 npm install
 npm run db:migrate        # apply db/migrations
 npm run db:seed           # dummy divisions, users, archive-code catalog
-npm run dev               # http://localhost:3000
+npm run dev               # http://localhost:3000  (login page + workspace)
 ```
 
 `npm run db:fresh` drops every table, then migrates and seeds again.
 `npm run erd` regenerates `docs/erd.svg` and `docs/erd.png` from the live schema (needs `google-chrome`).
 
 Dummy users (password `password123`): `ki.kepala@uisi.test` (HEAD), `ki.staf@uisi.test`, `ki.staf2@uisi.test`, and the same pattern for `keu.` and `sdm.`.
+
+## Frontend
+
+`public/` is served by the same Express app, so there is nothing to build. The pages follow the Figma file *E-Office* (Instrument Sans, `#27272a` / `#cb3737`):
+
+- **Login** (`#/login`): email + password against `POST /api/auth/login`. "Ingat saya" keeps the token in `localStorage`, otherwise `sessionStorage`. The Google button is a placeholder until SSO exists.
+- **Beranda** (`#/`): HEAD sees the approval queue (submitted documents of their division), STAFF sees their own letters and drafts.
+- **Dokumen Divisi** (`#/dokumen`): the whole division workspace (FR-10), filterable by status.
+- **Detail / review** (`#/dokumen/:id`): letter preview, history, and approve / request revision / reject (HEAD) or submit / cancel (author).
+- **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template with a small rich-text toolbar. Content is sanitized to a tag allowlist before it is saved or shown.
+
+## Deploy on a server (Docker)
+
+```bash
+git pull
+cp .env.example .env      # first time: set DB_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET, WEB_CONCURRENCY=0
+docker compose up -d --build
+docker compose run --rm app node scripts/seed.js   # optional dummy data
+```
+
+The app is published on `APP_PORT` (default 3000). Compose starts MySQL, applies migrations once, then starts the app. `GET /healthz` checks the app and its database connection.
+
+Without Docker: `npm ci --omit=dev && npm run db:migrate && npm start` with `WEB_CONCURRENCY=0` in `.env`.
+
+### Scaling
+
+- `WEB_CONCURRENCY=0` starts one Node worker per CPU core (`node:cluster`); a crashed worker is restarted. Requests carry a JWT and no server session, so any worker can serve any request.
+- Each worker opens up to `DB_POOL_SIZE` MySQL connections. Keep `workers × DB_POOL_SIZE` under MySQL `max_connections` (compose sets 500).
+- Archive numbering stays correct with many workers or containers because the lock is in MySQL (`SELECT ... FOR UPDATE`), not in process memory.
+- To go beyond one machine, run more `app` containers behind a reverse proxy (nginx, Traefik) pointing at the same MySQL.
 
 ## Tests
 
@@ -56,9 +86,11 @@ All endpoints except login need `Authorization: Bearer <token>`.
 |---|---|---|---|
 | POST | `/api/auth/login` | anyone | `{ email, password }` → `{ token, user }` |
 | GET | `/api/auth/me` | any user | |
+| GET | `/api/categories` | any user | active letter categories with archive codes |
 | GET | `/api/documents?status=&limit=&offset=` | any user | own division only |
 | POST | `/api/documents` | any user | `{ title, content?, category_id }` → DRAFT |
 | GET | `/api/documents/:id` | own division / KORIN recipient | 404 otherwise |
+| GET | `/api/documents/:id/logs` | same as GET `/:id` | status history with notes |
 | PATCH | `/api/documents/:id` | author | DRAFT, REVISION_REQUESTED, REJECTED |
 | POST | `/api/documents/:id/submit` | author | generates the number, or the `/REV.n` suffix |
 | POST | `/api/documents/:id/request-revision` | HEAD of division | `{ note }`, keeps the number |
