@@ -3,6 +3,7 @@ import express from 'express';
 import { authenticate, login } from './auth.js';
 import { pool } from './db.js';
 import { HttpError } from './errors.js';
+import { adminRouter } from './routes/admin.js';
 import { documentsRouter } from './routes/documents.js';
 import { googleEnabled, googleRouter } from './google.js';
 
@@ -37,6 +38,7 @@ export function createApp() {
   app.use('/api', authenticate);
   app.get('/api/auth/me', (req, res) => res.json({ user: req.user }));
   app.use('/api/documents', documentsRouter);
+  app.use('/api/admin', adminRouter);
 
   app.get('/api/categories', async (_req, res) => {
     const [rows] = await pool.query(

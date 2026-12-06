@@ -1,0 +1,221 @@
+// Admin page API: manage divisions and users, reset passwords. Every route needs is_admin.
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { Router } from 'express';
+import { requireAdmin } from '../auth.js';
+import { pool } from '../db.js';
+import { HttpError, conflict, notFound } from '../errors.js';
+
+const ROLES = ['STAFF', 'HEAD'];
+const MIN_PASSWORD = 8;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE_RE = /^[A-Z0-9]{1,10}$/;
+
+const badRequest = (message) => new HttpError(400, message);
+
+function idParam(req) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw notFound('Data tidak ditemukan');
+  return id;
+}
+
+function text(body, key, label, { required = false, max }) {
+  const value = body?.[key];
+  if (value === undefined || value === null) {
+    if (required) throw badRequest(`${label} wajib diisi`);
+    return undefined;
+  }
+  if (typeof value !== 'string') throw badRequest(`${label} tidak valid`);
+  const trimmed = value.trim();
+  if (!trimmed) throw badRequest(`${label} wajib diisi`);
+  if (trimmed.length > max) throw badRequest(`${label} maksimal ${max} karakter`);
+  return trimmed;
+}
+
+function bool(body, key, label) {
+  const value = body?.[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') throw badRequest(`${label} tidak valid`);
+  return value;
+}
+
+function divisionCode(body, required) {
+  const code = text(body, 'code', 'Kode divisi', { required, max: 10 })?.toUpperCase();
+  if (code !== undefined && !CODE_RE.test(code)) {
+    throw badRequest('Kode divisi hanya boleh huruf dan angka, maksimal 10 karakter');
+  }
+  return code;
+}
+
+function email(body, required) {
+  const value = text(body, 'email', 'Email', { required, max: 190 })?.toLowerCase();
+  if (value !== undefined && !EMAIL_RE.test(value)) throw badRequest('Format email tidak valid');
+  return value;
+}
+
+function role(body) {
+  const value = body?.role;
+  if (value === undefined) return undefined;
+  if (!ROLES.includes(value)) throw badRequest('Peran harus STAFF atau HEAD');
+  return value;
+}
+
+async function divisionId(body, required) {
+  const value = body?.division_id;
+  if (value === undefined || value === null) {
+    if (required) throw badRequest('Divisi wajib dipilih');
+    return undefined;
+  }
+  if (!Number.isSafeInteger(value) || value <= 0) throw badRequest('Divisi tidak valid');
+  const [[row]] = await pool.query('SELECT id FROM divisions WHERE id = ?', [value]);
+  if (!row) throw badRequest('Divisi tidak ditemukan');
+  return value;
+}
+
+// Optional admin-chosen password; without one a random temporary password is generated
+// and returned once, so the admin can pass it on.
+function passwordOrGenerated(body) {
+  const value = body?.password;
+  if (value === undefined || value === null || value === '') {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    const bytes = crypto.randomBytes(12);
+    return { password: [...bytes].map((b) => alphabet[b % alphabet.length]).join(''), generated: true };
+  }
+  if (typeof value !== 'string' || value.length < MIN_PASSWORD) {
+    throw badRequest(`Kata sandi minimal ${MIN_PASSWORD} karakter`);
+  }
+  if (value.length > 72) throw badRequest('Kata sandi maksimal 72 karakter');
+  return { password: value, generated: false };
+}
+
+function duplicate(err, message) {
+  if (err.errno === 1062) throw conflict(message);
+  throw err;
+}
+
+function setClause(fields) {
+  const entries = Object.entries(fields).filter(([, v]) => v !== undefined);
+  if (!entries.length) throw badRequest('Tidak ada perubahan');
+  return { sql: entries.map(([k]) => `${k} = ?`).join(', '), values: entries.map(([, v]) => v) };
+}
+
+const DIVISION_SELECT = `
+  SELECT d.id, d.code, d.name, d.is_active = 1 AS is_active, d.created_at,
+         COUNT(u.id) AS user_count
+  FROM divisions d LEFT JOIN users u ON u.division_id = d.id AND u.is_active = TRUE`;
+
+const USER_SELECT = `
+  SELECT u.id, u.name, u.email, u.role, u.is_admin = 1 AS is_admin, u.is_active = 1 AS is_active,
+         u.division_id, d.code AS division_code, d.name AS division_name, u.created_at
+  FROM users u JOIN divisions d ON d.id = u.division_id`;
+
+const bools = (row, ...keys) => {
+  for (const k of keys) row[k] = Boolean(row[k]);
+  return row;
+};
+
+async function getDivision(id) {
+  const [[row]] = await pool.query(`${DIVISION_SELECT} WHERE d.id = ? GROUP BY d.id`, [id]);
+  if (!row) throw notFound('Divisi tidak ditemukan');
+  return bools(row, 'is_active');
+}
+
+async function getUser(id) {
+  const [[row]] = await pool.query(`${USER_SELECT} WHERE u.id = ?`, [id]);
+  if (!row) throw notFound('Pengguna tidak ditemukan');
+  return bools(row, 'is_admin', 'is_active');
+}
+
+export const adminRouter = Router();
+adminRouter.use(requireAdmin);
+
+// ---------- Divisions ----------
+adminRouter.get('/divisions', async (_req, res) => {
+  const [rows] = await pool.query(`${DIVISION_SELECT} GROUP BY d.id ORDER BY d.name`);
+  res.json({ data: rows.map((r) => bools(r, 'is_active')) });
+});
+
+adminRouter.post('/divisions', async (req, res) => {
+  const code = divisionCode(req.body, true);
+  const name = text(req.body, 'name', 'Nama divisi', { required: true, max: 150 });
+  const [result] = await pool
+    .query('INSERT INTO divisions (code, name) VALUES (?, ?)', [code, name])
+    .catch((err) => duplicate(err, `Kode divisi ${code} sudah dipakai`));
+  res.status(201).json({ data: await getDivision(result.insertId) });
+});
+
+adminRouter.patch('/divisions/:id', async (req, res) => {
+  const id = idParam(req);
+  await getDivision(id);
+  const code = divisionCode(req.body, false);
+  const isActive = bool(req.body, 'is_active', 'Status divisi');
+  if (isActive === false && id === req.user.division_id) {
+    throw badRequest('Anda tidak dapat menonaktifkan divisi Anda sendiri');
+  }
+  const { sql, values } = setClause({
+    code,
+    name: text(req.body, 'name', 'Nama divisi', { max: 150 }),
+    is_active: isActive,
+  });
+  await pool
+    .query(`UPDATE divisions SET ${sql} WHERE id = ?`, [...values, id])
+    .catch((err) => duplicate(err, `Kode divisi ${code} sudah dipakai`));
+  res.json({ data: await getDivision(id) });
+});
+
+// ---------- Users ----------
+adminRouter.get('/users', async (_req, res) => {
+  const [rows] = await pool.query(`${USER_SELECT} ORDER BY d.name, u.role = 'HEAD' DESC, u.name`);
+  res.json({ data: rows.map((r) => bools(r, 'is_admin', 'is_active')) });
+});
+
+adminRouter.post('/users', async (req, res) => {
+  const name = text(req.body, 'name', 'Nama', { required: true, max: 150 });
+  const userEmail = email(req.body, true);
+  const division = await divisionId(req.body, true);
+  const userRole = role(req.body) ?? 'STAFF';
+  const isAdmin = bool(req.body, 'is_admin', 'Status admin') ?? false;
+  const { password, generated } = passwordOrGenerated(req.body);
+  const hash = await bcrypt.hash(password, 10);
+  const [result] = await pool
+    .query(
+      `INSERT INTO users (division_id, name, email, password_hash, role, is_admin) VALUES (?, ?, ?, ?, ?, ?)`,
+      [division, name, userEmail, hash, userRole, isAdmin],
+    )
+    .catch((err) => duplicate(err, `Email ${userEmail} sudah terdaftar`));
+  res.status(201).json({
+    data: await getUser(result.insertId),
+    ...(generated && { temporary_password: password }),
+  });
+});
+
+adminRouter.patch('/users/:id', async (req, res) => {
+  const id = idParam(req);
+  await getUser(id);
+  const isActive = bool(req.body, 'is_active', 'Status akun');
+  const isAdmin = bool(req.body, 'is_admin', 'Status admin');
+  if (id === req.user.id && (isActive === false || isAdmin === false)) {
+    throw badRequest('Anda tidak dapat menonaktifkan akun atau mencabut hak admin Anda sendiri');
+  }
+  const userEmail = email(req.body, false);
+  const { sql, values } = setClause({
+    name: text(req.body, 'name', 'Nama', { max: 150 }),
+    email: userEmail,
+    division_id: await divisionId(req.body, false),
+    role: role(req.body),
+    is_admin: isAdmin,
+    is_active: isActive,
+  });
+  await pool
+    .query(`UPDATE users SET ${sql} WHERE id = ?`, [...values, id])
+    .catch((err) => duplicate(err, `Email ${userEmail} sudah terdaftar`));
+  res.json({ data: await getUser(id) });
+});
+
+adminRouter.post('/users/:id/reset-password', async (req, res) => {
+  const id = idParam(req);
+  await getUser(id);
+  const { password, generated } = passwordOrGenerated(req.body);
+  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(password, 10), id]);
+  res.json({ ok: true, ...(generated && { temporary_password: password }) });
+});

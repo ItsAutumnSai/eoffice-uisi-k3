@@ -18,7 +18,9 @@ npm run dev               # http://localhost:3000  (login page + workspace)
 `npm run db:fresh` drops every table, then migrates and seeds again.
 `npm run erd` regenerates `docs/erd.svg` and `docs/erd.png` from the live schema (needs `google-chrome`).
 
-Dummy users (password `password123`): `ki.kepala@uisi.test` (HEAD), `ki.staf@uisi.test`, `ki.staf2@uisi.test`, and the same pattern for `keu.` and `sdm.`.
+Dummy users (password `password123`): `ki.kepala@uisi.test` (HEAD), `ki.staf@uisi.test`, `ki.staf2@uisi.test`, and the same pattern for `keu.` and `sdm.`. `admin@uisi.test` is an admin (KI division).
+
+To make an existing account an admin (e.g. the first real admin): `npm run admin:grant -- nama@uisi.ac.id` (add `--revoke` to remove).
 
 ## Frontend
 
@@ -28,6 +30,7 @@ Dummy users (password `password123`): `ki.kepala@uisi.test` (HEAD), `ki.staf@uis
 - **Beranda** (`#/`): HEAD sees the approval queue (submitted documents of their division), STAFF sees their own letters and drafts.
 - **Dokumen Divisi** (`#/dokumen`): the whole division workspace (FR-10), filterable by status.
 - **Detail / review** (`#/dokumen/:id`): letter preview, history, and approve / request revision / reject (HEAD) or submit / cancel (author).
+- **Admin** (`#/admin`, `#/admin/divisi`, admins only): add and edit users (division, role, admin flag, active), reset passwords, and add or edit divisions and their archive code. Leaving the password empty generates a temporary one that is shown once. Admins cannot deactivate themselves, revoke their own admin rights, or deactivate their own division. API: `/api/admin/users`, `/api/admin/users/:id/reset-password`, `/api/admin/divisions` (GET, POST, PATCH `/:id`).
 - **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template with a small rich-text toolbar. Content is sanitized to a tag allowlist before it is saved or shown.
 
 ## Google sign-in
