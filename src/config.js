@@ -16,6 +16,15 @@ export const config = {
   workers: Number(process.env.WEB_CONCURRENCY ?? 1),
   // Connections per worker. Keep workers * dbPoolSize below MySQL max_connections (default 151).
   dbPoolSize: Number(process.env.DB_POOL_SIZE ?? 10),
+  // Google sign-in (optional). Enabled when client id, secret and redirect URI are all set.
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    redirectUri: process.env.GOOGLE_REDIRECT_URI ?? '',
+    // Comma-separated email domains allowed to sign in, e.g. "uisi.ac.id,student.uisi.ac.id". Empty = any verified Google account.
+    allowedDomains: (process.env.GOOGLE_ALLOWED_DOMAINS ?? '')
+      .split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
+  },
   db: {
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? 3306),
