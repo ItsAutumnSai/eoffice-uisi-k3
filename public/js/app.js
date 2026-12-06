@@ -365,8 +365,8 @@ async function renderList(mode) {
       title: 'Dokumen menunggu tinjauan Anda', crumb: 'Beranda', active: 'home',
       listTitle: 'Daftar dokumen menunggu tinjauan',
       listSub: `Divisi ${user.division_name} · Hanya dokumen menunggu persetujuan.`,
-      emptyTitle: 'Tidak ada dokumen yang menunggu persetujuan',
-      emptyText: 'Saat ini belum ada surat yang perlu Anda tinjau. Dokumen yang menunggu persetujuan akan ditampilkan di sini.',
+      emptyTitle: 'Tidak ada antrean surat yang perlu diproses saat ini',
+      emptyText: 'Surat dari staf divisi Anda yang diajukan untuk persetujuan akan muncul di sini.',
     },
     mine: {
       title: 'Surat dan draf saya', crumb: 'Surat Saya', active: 'home',
