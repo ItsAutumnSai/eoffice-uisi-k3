@@ -2,7 +2,9 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 import AppShell from './components/AppShell.vue';
 import { useSession } from './stores/session';
 import { useUi } from './stores/ui';
+import DocumentDetailView from './views/DocumentDetailView.vue';
 import DocumentListView from './views/DocumentListView.vue';
+import KorinInboxView from './views/KorinInboxView.vue';
 import LoginView from './views/LoginView.vue';
 import SsoView from './views/SsoView.vue';
 
@@ -24,6 +26,13 @@ export const router = createRouter({
           meta: { nav: 'home' },
         },
         { path: 'dokumen', component: DocumentListView, props: { mode: 'division' }, meta: { nav: 'dokumen', crumb: 'Dokumen Divisi' } },
+        {
+          path: 'dokumen/:id(\\d+)',
+          component: DocumentDetailView,
+          props: (route) => ({ id: Number(route.params.id) }),
+          meta: { nav: 'dokumen', crumb: 'Detail Dokumen' },
+        },
+        { path: 'korin', component: KorinInboxView, meta: { nav: 'korin', crumb: 'Kotak Masuk KORIN' } },
       ],
     },
     { path: '/:rest(.*)*', redirect: '/' },
