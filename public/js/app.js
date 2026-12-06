@@ -56,6 +56,7 @@ const I = {
   shield: svg('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'),
   key: svg('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>'),
   pencil: svg('<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>'),
+  trash: svg('<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6"/>'),
   copy: svg('<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
   inbox: svg('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'),
 };
@@ -781,7 +782,7 @@ async function renderEditor(id) {
 
 // ---------- Admin: users and divisions ----------
 // Opens a modal form. onSubmit(form) throws to keep the dialog open and show the error inside it.
-function openDialog({ title, body, submitLabel = 'Simpan', onSubmit }) {
+function openDialog({ title, body, submitLabel = 'Simpan', onSubmit, danger = false }) {
   const dlg = document.createElement('dialog');
   dlg.className = 'modal';
   dlg.innerHTML = `
@@ -793,7 +794,7 @@ function openDialog({ title, body, submitLabel = 'Simpan', onSubmit }) {
       </div>
       <footer>
         <button type="button" class="btn" data-close>Batal</button>
-        ${onSubmit ? `<button type="submit" class="btn btn-primary">${esc(submitLabel)}</button>` : ''}
+        ${onSubmit ? `<button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${esc(submitLabel)}</button>` : ''}
       </footer>
     </form>`;
   document.body.append(dlg);
@@ -896,11 +897,13 @@ async function renderAdmin(tab) {
             <td class="actions-col"><div class="row-actions">
               <button type="button" class="btn btn-sm" data-edit="${u.id}">${I.pencil}Edit</button>
               <button type="button" class="btn btn-sm" data-reset="${u.id}">${I.key}Reset sandi</button>
+              ${u.id === me.id || u.is_admin ? '' : `<button type="button" class="btn btn-sm btn-outline-danger" data-delete="${u.id}" aria-label="Hapus ${esc(u.name)}">${I.trash}Hapus</button>`}
             </div></td>
           </tr>`).join('')}</tbody></table></div>`;
     $('#list-foot').textContent = `Menampilkan ${rows.length} dari ${users.length} pengguna`;
     $$('[data-edit]').forEach((b) => b.addEventListener('click', () => userForm(users.find((u) => u.id === Number(b.dataset.edit)))));
     $$('[data-reset]').forEach((b) => b.addEventListener('click', () => resetForm(users.find((u) => u.id === Number(b.dataset.reset)))));
+    $$('[data-delete]').forEach((b) => b.addEventListener('click', () => deleteForm(users.find((u) => u.id === Number(b.dataset.delete)))));
   }
 
   function drawDivisions() {
@@ -1001,6 +1004,22 @@ async function renderAdmin(tab) {
         const res = await api(`/api/admin/users/${user.id}/reset-password`, { method: 'POST', body });
         toast('Kata sandi berhasil direset.');
         if (res.temporary_password) showTemporaryPassword(user, res.temporary_password);
+      },
+    });
+  }
+
+  function deleteForm(user) {
+    openDialog({
+      title: 'Hapus pengguna',
+      submitLabel: 'Hapus permanen',
+      danger: true,
+      body: `
+        <p>Hapus akun <strong>${esc(user.name)}</strong> (${esc(user.email)}) secara permanen? Tindakan ini tidak dapat dibatalkan.</p>
+        <p class="hint">Akun yang sudah memiliki dokumen atau riwayat tidak dapat dihapus agar jejak audit tetap utuh. Nonaktifkan akun tersebut melalui tombol Edit.</p>`,
+      onSubmit: async () => {
+        await api(`/api/admin/users/${user.id}`, { method: 'DELETE' });
+        toast('Pengguna dihapus.');
+        load();
       },
     });
   }
