@@ -81,6 +81,7 @@ Format: `{seq}/{DIVISION_CODE}/{ARCHIVE_CODE}/{MM}.{YY}`, where `seq` has 3 digi
 - **Reject / cancel** before approval: the number goes back to the pool. The next submission in the same division and month reuses the lowest released number first (with its own category's archive code).
 - **Approve**: the number becomes `USED` and is never recycled.
 - A category whose archive code is not configured blocks submission with `Kode arsip kategori belum terdaftar`.
+- Duplicates (FR-02): `letter_numbers` (division, month, seq) and `documents.archive_number` are unique in the database. If the counter in `number_sequences` ever falls behind the issued numbers (manual edit, restore), the next number continues after the highest issued one. If a duplicate still slips through, the submission rolls back and returns 409 `Nomor surat sudah terdaftar di sistem…`.
 - Concurrency: the division-month row in `number_sequences` is locked (`SELECT ... FOR UPDATE`) while a number is issued, so concurrent submissions queue up. Any failure rolls the transaction back, so no number is lost.
 
 ## Workspace rules (FR-10)

@@ -69,7 +69,15 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
     return { id: recycled.id, seq: recycled.seq, year, month };
   }
 
-  const seq = sequence.last_seq + 1;
+  // FR-02: never hand out a sequence that already exists. last_seq is the counter, but if it
+  // ever falls behind the issued numbers (manual edit, restore), continue after the highest
+  // issued one instead of colliding with it. Safe because every insert holds the lock above.
+  const [[{ maxSeq }]] = await conn.query(
+    `SELECT COALESCE(MAX(seq), 0) AS maxSeq FROM letter_numbers
+     WHERE division_id = ? AND period_year = ? AND period_month = ?`,
+    [divisionId, year, month],
+  );
+  const seq = Math.max(sequence.last_seq, maxSeq) + 1;
   const number = formatBaseNumber({ seq, divisionCode, year, month });
   await conn.query(`UPDATE number_sequences SET last_seq = ? WHERE id = ?`, [seq, sequence.id]);
   const [inserted] = await conn.query(

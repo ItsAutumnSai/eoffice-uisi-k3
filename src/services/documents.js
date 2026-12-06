@@ -174,7 +174,19 @@ export async function updateDocument(user, id, { title, content, categoryId, rec
  * number is generated, whether the author is a staff member or the head of division.
  * Resubmitting after a revision request keeps the number and adds /REV.n.
  */
+export const DUPLICATE_NUMBER = 'Nomor surat sudah terdaftar di sistem. Pengajuan dibatalkan, silakan ajukan ulang.';
+
 export async function submitDocument(user, id, { now = new Date() } = {}) {
+  // FR-02: the unique keys on letter_numbers and documents.archive_number are the last line
+  // of defence. If one fires, the whole submission rolls back (no number is consumed) and
+  // the user gets a clear 409 instead of a server error.
+  return submitInTransaction(user, id, now).catch((err) => {
+    if (err.errno === 1062) throw conflict(DUPLICATE_NUMBER);
+    throw err;
+  });
+}
+
+function submitInTransaction(user, id, now) {
   return withTransaction(async (conn) => {
     const doc = await lockOwnDocument(conn, user, id);
     requireAuthor(user, doc);
