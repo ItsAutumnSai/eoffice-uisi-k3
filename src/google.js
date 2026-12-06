@@ -40,10 +40,12 @@ function finish(res, params) {
   res.redirect(`/#/sso?${new URLSearchParams(params)}`);
 }
 
-function domainAllowed(email) {
-  if (!allowedDomains.length) return true;
-  const domain = email.split('@')[1]?.toLowerCase() ?? '';
-  return allowedDomains.includes(domain);
+// An allowed domain also admits its subdomains: "uisi.ac.id" accepts @uisi.ac.id and
+// @student.uisi.ac.id, but not look-alikes such as @fakeuisi.ac.id or @uisi.ac.id.evil.com.
+export function domainAllowed(email, domains = allowedDomains) {
+  if (!domains.length) return true;
+  const domain = email.split('@').pop()?.toLowerCase() ?? '';
+  return domains.some((d) => domain === d || domain.endsWith(`.${d}`));
 }
 
 export const googleRouter = Router();
@@ -56,8 +58,8 @@ googleRouter.get('/', (_req, res) => {
     scope: ['openid', 'email', 'profile'],
     state,
     prompt: 'select_account',
-    // Pre-selects the UISI account when exactly one domain is allowed.
-    ...(allowedDomains.length === 1 ? { hd: allowedDomains[0] } : {}),
+    // No `hd` hint: it limits the account picker to one exact domain, which hides
+    // subdomain accounts such as @student.uisi.ac.id. The callback checks the domain.
   });
   res.redirect(url);
 });
@@ -77,7 +79,7 @@ googleRouter.get('/callback', async (req, res) => {
     const { email, email_verified: verified } = ticket.getPayload() ?? {};
     if (!email || !verified) throw new HttpError(403, 'Email akun Google belum terverifikasi.');
     if (!domainAllowed(email)) {
-      throw new HttpError(403, `Gunakan akun Google UISI (${allowedDomains.map((d) => '@' + d).join(', ')}).`);
+      throw new HttpError(403, `Gunakan akun Google UISI (${allowedDomains.map((d) => `@${d} atau @*.${d}`).join(', ')}).`);
     }
 
     const { token } = await loginWithEmail(email.toLowerCase());
