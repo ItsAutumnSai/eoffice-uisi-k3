@@ -1,9 +1,13 @@
 // FR-05 / FR-02: centralized archive numbering.
 //
-// Format: {seq}/{DIVISION_CODE}/{MM}.{YY}            e.g. 5/KI/12.26
-// After a revision request and resubmission:          e.g. 5/KI/12.26/REV.1
+// Letter number: {seq}/{DIVISION_CODE}/{ARCHIVE_CODE}/{MM}.{YY}   e.g. 005/KI/UND/12.26
+//   seq           monthly sequence of the division, 3 digits (001, 002, ...)
+//   ARCHIVE_CODE  Yayasan archive code of the letter category (document_categories)
+// After a revision request and resubmission:                 e.g. 005/KI/UND/12.26/REV.1
 //
-// The sequence is per division per calendar month (so it resets every month).
+// The sequence is per division per calendar month (so it resets to 001 every month),
+// shared by all categories: letter_numbers reserves the slot ({seq}/{DIV}/{MM}.{YY}),
+// and the category code is added when the number is written on the document.
 // A number released by a reject/cancel goes back to the pool and the lowest
 // available one is reused first, within the same division and month.
 import { config } from '../config.js';
@@ -17,14 +21,18 @@ export function numberingPeriod(date = new Date(), timeZone = config.timeZone) {
   return { year: Number(parts.year), month: Number(parts.month) };
 }
 
+const pad = (n, width) => String(n).padStart(width, '0');
+const period = (year, month) => `${pad(month, 2)}.${pad(year % 100, 2)}`;
+
+/** The division-level slot kept in letter_numbers.number, e.g. 005/KI/12.26. */
 export function formatBaseNumber({ seq, divisionCode, year, month }) {
-  const mm = String(month).padStart(2, '0');
-  const yy = String(year % 100).padStart(2, '0');
-  return `${seq}/${divisionCode}/${mm}.${yy}`;
+  return `${pad(seq, 3)}/${divisionCode}/${period(year, month)}`;
 }
 
-export function formatArchiveNumber(baseNumber, revisionNo = 0) {
-  return revisionNo > 0 ? `${baseNumber}/REV.${revisionNo}` : baseNumber;
+/** The number written on the letter, e.g. 005/KI/UND/12.26 or 005/KI/UND/12.26/REV.1. */
+export function formatLetterNumber({ seq, divisionCode, archiveCode, year, month, revisionNo = 0 }) {
+  const number = `${pad(seq, 3)}/${divisionCode}/${archiveCode}/${period(year, month)}`;
+  return revisionNo > 0 ? `${number}/REV.${revisionNo}` : number;
 }
 
 /**
@@ -49,7 +57,7 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
   );
 
   const [[recycled]] = await conn.query(
-    `SELECT id, number FROM letter_numbers
+    `SELECT id, seq FROM letter_numbers
      WHERE division_id = ? AND period_year = ? AND period_month = ? AND status = 'AVAILABLE'
      ORDER BY seq
      LIMIT 1
@@ -58,7 +66,7 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
   );
   if (recycled) {
     await conn.query(`UPDATE letter_numbers SET status = 'RESERVED' WHERE id = ?`, [recycled.id]);
-    return { id: recycled.id, number: recycled.number };
+    return { id: recycled.id, seq: recycled.seq, year, month };
   }
 
   const seq = sequence.last_seq + 1;
@@ -69,7 +77,7 @@ export async function allocateNumber(conn, { divisionId, divisionCode, now = new
      VALUES (?, ?, ?, ?, ?, 'RESERVED')`,
     [divisionId, year, month, seq, number],
   );
-  return { id: inserted.insertId, number };
+  return { id: inserted.insertId, seq, year, month };
 }
 
 /** Puts a reserved number back into the pool (reject / cancel before signing). */

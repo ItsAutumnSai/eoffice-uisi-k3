@@ -1,16 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatArchiveNumber, formatBaseNumber, numberingPeriod } from '../src/services/archiveNumber.js';
+import { formatBaseNumber, formatLetterNumber, numberingPeriod } from '../src/services/archiveNumber.js';
 
-test('formats the base number as seq/DIV/MM.YY', () => {
-  assert.equal(formatBaseNumber({ seq: 5, divisionCode: 'KI', year: 2026, month: 12 }), '5/KI/12.26');
-  assert.equal(formatBaseNumber({ seq: 12, divisionCode: 'KEU', year: 2027, month: 1 }), '12/KEU/01.27');
+test('the reserved slot is seq/DIV/MM.YY with a 3-digit sequence', () => {
+  assert.equal(formatBaseNumber({ seq: 5, divisionCode: 'KI', year: 2026, month: 12 }), '005/KI/12.26');
+  assert.equal(formatBaseNumber({ seq: 12, divisionCode: 'KEU', year: 2027, month: 1 }), '012/KEU/01.27');
+  assert.equal(formatBaseNumber({ seq: 1234, divisionCode: 'KI', year: 2026, month: 12 }), '1234/KI/12.26');
+});
+
+test('the letter number adds the Yayasan archive code of the category', () => {
+  const n = { seq: 5, divisionCode: 'KI', archiveCode: 'UND', year: 2026, month: 12 };
+  assert.equal(formatLetterNumber(n), '005/KI/UND/12.26');
+  assert.equal(formatLetterNumber({ ...n, archiveCode: 'SK', seq: 1 }), '001/KI/SK/12.26');
 });
 
 test('appends REV.n only for revisions', () => {
-  assert.equal(formatArchiveNumber('5/KI/12.26', 0), '5/KI/12.26');
-  assert.equal(formatArchiveNumber('5/KI/12.26', 1), '5/KI/12.26/REV.1');
-  assert.equal(formatArchiveNumber('5/KI/12.26', 2), '5/KI/12.26/REV.2');
+  const n = { seq: 5, divisionCode: 'KI', archiveCode: 'UND', year: 2026, month: 12 };
+  assert.equal(formatLetterNumber({ ...n, revisionNo: 0 }), '005/KI/UND/12.26');
+  assert.equal(formatLetterNumber({ ...n, revisionNo: 1 }), '005/KI/UND/12.26/REV.1');
+  assert.equal(formatLetterNumber({ ...n, revisionNo: 2 }), '005/KI/UND/12.26/REV.2');
 });
 
 test('the numbering period follows Jakarta time, not UTC', () => {
