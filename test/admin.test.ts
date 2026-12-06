@@ -2,21 +2,19 @@
 // when DB_NAME ends in "_test" or ALLOW_DB_RESET=1 is set.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import type { Server } from 'node:http';
 import { config } from '@eoffice/shared/config.ts';
-import { listen, type ApiResult, type Json, type TestPool } from './helpers.ts';
+import { startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
 describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET=1' }, () => {
-  let server: Server;
-  let base: string;
+  let stack: Stack;
   let pool: TestPool;
   const tokens: Record<string, Json> = {};
   const ids: Record<string, Json> = {};
 
   async function api(who: string | null, method: string, path: string, body?: unknown): Promise<ApiResult> {
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetch(stack.url(path), {
       method,
       headers: { 'content-type': 'application/json', ...(who && { authorization: `Bearer ${tokens[who]}` }) },
       body: body && method !== 'GET' ? JSON.stringify(body) : undefined,
@@ -33,9 +31,7 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     await seed({ log: () => {} });
 
     pool = (await import('@eoffice/shared/db.ts')).pool as unknown as TestPool;
-    const { createApp } = await import('../src/app.ts');
-    server = createApp().listen(0);
-    base = await listen(server);
+    stack = await startStack();
 
     for (const [key, email] of Object.entries({ admin: 'admin@uisi.test', staff: 'ki.staf@uisi.test' })) {
       const res = await login(email, DUMMY_PASSWORD);
@@ -46,7 +42,7 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
   });
 
   after(async () => {
-    server?.close();
+    await stack?.close();
     await pool?.end();
   });
 

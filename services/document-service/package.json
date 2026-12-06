@@ -1,0 +1,13 @@
+{
+  "name": "@eoffice/document-service",
+  "private": true,
+  "type": "module",
+  "description": "Drafts, archive numbering, approval and KORIN.",
+  "scripts": {
+    "start": "node src/server.ts"
+  },
+  "dependencies": {
+    "@eoffice/shared": "*",
+    "express": "^5.3.0"
+  }
+}

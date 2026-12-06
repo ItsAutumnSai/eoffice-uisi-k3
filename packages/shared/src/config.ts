@@ -12,9 +12,7 @@ export const config = {
   timeZone: process.env.APP_TZ ?? 'Asia/Jakarta',
   jwtSecret: required('JWT_SECRET'),
   jwtExpiresIn: (process.env.JWT_EXPIRES_IN ?? '8h') as `${number}h` | `${number}m` | `${number}d`,
-  // Worker processes. 0 = one per CPU core; 1 = single process (development).
-  workers: Number(process.env.WEB_CONCURRENCY ?? 1),
-  // Connections per worker. Keep workers * dbPoolSize below MySQL max_connections (default 151).
+  // Connections per service process. Keep (all replicas) * dbPoolSize below MySQL max_connections.
   dbPoolSize: Number(process.env.DB_POOL_SIZE ?? 10),
   // Google sign-in (optional). Enabled when client id, secret and redirect URI are all set.
   google: {

@@ -2,22 +2,20 @@
 // when DB_NAME ends in "_test" or ALLOW_DB_RESET=1 is set.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import type { Server } from 'node:http';
 import { config } from '@eoffice/shared/config.ts';
-import { listen, type ApiResult, type Json, type TestPool } from './helpers.ts';
+import { startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
 describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET=1' }, () => {
-  let server: Server;
-  let base: string;
+  let stack: Stack;
   let pool: TestPool;
-  let documents: typeof import('../src/services/documents.ts');
+  let documents: typeof import('../services/document-service/src/services/documents.ts');
   const tokens: Record<string, Json> = {};
   const categories: Record<string, number> = {};
 
   async function api(who: string | null, method: string, path: string, body?: unknown): Promise<ApiResult> {
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetch(stack.url(path), {
       method,
       headers: { 'content-type': 'application/json', ...(who && { authorization: `Bearer ${tokens[who]}` }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -35,7 +33,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
   // Expected letter number for this month, e.g. number('KI', 'UND', 5) -> "005/KI/UND/12.26".
   async function letterNumber(divisionCode: string, archiveCode: string, seq: number) {
-    const { numberingPeriod, formatLetterNumber } = await import('../src/services/archiveNumber.ts');
+    const { numberingPeriod, formatLetterNumber } = await import('../services/document-service/src/services/archiveNumber.ts');
     return formatLetterNumber({ seq, divisionCode, archiveCode, ...numberingPeriod() });
   }
 
@@ -46,10 +44,8 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     await seed({ log: () => {} });
 
     pool = (await import('@eoffice/shared/db.ts')).pool as unknown as TestPool;
-    documents = await import('../src/services/documents.ts');
-    const { createApp } = await import('../src/app.ts');
-    server = createApp().listen(0);
-    base = await listen(server);
+    documents = await import('../services/document-service/src/services/documents.ts');
+    stack = await startStack();
 
     const users: Record<string, Json> = {
       kiHead: 'ki.kepala@uisi.test', kiStaff: 'ki.staf@uisi.test', kiStaff2: 'ki.staf2@uisi.test',
@@ -67,7 +63,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
   });
 
   after(async () => {
-    server?.close();
+    await stack?.close();
     await pool?.end();
   });
 
@@ -417,7 +413,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
   describe('FR-05 archive numbers', () => {
     test('a number is generated on submit: seq/DIV/ARCHIVE_CODE/MM.YY, sequential per division', async () => {
-      const { numberingPeriod } = await import('../src/services/archiveNumber.ts');
+      const { numberingPeriod } = await import('../services/document-service/src/services/archiveNumber.ts');
       const { year, month } = numberingPeriod();
       const [[{ n }]] = await pool.query(
         `SELECT COALESCE(MAX(l.seq), 0) AS n FROM letter_numbers l JOIN divisions d ON d.id = l.division_id
@@ -553,7 +549,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
     test('a failed save rolls back and does not consume a number', async () => {
       const { withTransaction } = await import('@eoffice/shared/db.ts');
-      const { allocateNumber } = await import('../src/services/archiveNumber.ts');
+      const { allocateNumber } = await import('../services/document-service/src/services/archiveNumber.ts');
       const [[kiDiv]] = await pool.query(`SELECT id FROM divisions WHERE code = 'KI'`);
       const now = new Date('2032-03-10T03:00:00Z');
 

@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
-import { loginWithEmail } from './auth.ts';
+import { loginWithEmail } from './login.ts';
 import { config } from '@eoffice/shared/config.ts';
 import { HttpError } from '@eoffice/shared/errors.ts';
 

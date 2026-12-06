@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatBaseNumber, formatLetterNumber, numberingPeriod } from '../src/services/archiveNumber.ts';
+import { formatBaseNumber, formatLetterNumber, numberingPeriod } from '../services/document-service/src/services/archiveNumber.ts';
 
 test('the reserved slot is seq/DIV/MM.YY with a 3-digit sequence', () => {
   assert.equal(formatBaseNumber({ seq: 5, divisionCode: 'KI', year: 2026, month: 12 }), '005/KI/12.26');

@@ -15,5 +15,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["packages/*/src", "src", "scripts", "test"]
+  "include": ["packages/*/src", "services/*/src", "scripts", "test"]
 }
