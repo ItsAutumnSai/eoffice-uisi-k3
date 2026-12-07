@@ -10,6 +10,10 @@ const TONE: Record<DocumentStatus, string> = {
   APPROVED: 'ok', SUBMITTED: 'warn', REJECTED: 'danger', REVISION_REQUESTED: 'info', CANCELLED: 'muted', DRAFT: 'muted',
 };
 const statusOf = (l: DocumentLog) => (l.status_to ?? l.status_from)!;
+// Steps that do not change the status get their own headline.
+const HEADLINE: Record<string, string> = {
+  SEND_KORIN: 'Terkirim KORIN', PROCESS: 'Diproses Kemahasiswaan', UNPROCESS: 'Belum diproses',
+};
 const released = (l: DocumentLog) => (['REJECT', 'CANCEL'].includes(l.action_type) && l.archive_number
   ? l.archive_number.replace(/\/REV\.\d+$/, '')
   : null);
@@ -26,7 +30,7 @@ const released = (l: DocumentLog) => (['REJECT', 'CANCEL'].includes(l.action_typ
       <span class="tl-dot" aria-hidden="true" />
       <div class="tl-body">
         <div class="tl-head">
-          <strong>{{ l.action_type === 'SEND_KORIN' ? 'Terkirim KORIN' : STATUS_LABEL[statusOf(l)] ?? statusOf(l) }}</strong>
+          <strong>{{ HEADLINE[l.action_type] ?? STATUS_LABEL[statusOf(l)] ?? statusOf(l) }}</strong>
           <span v-if="i === logs.length - 1" class="tl-now">Status terakhir</span>
         </div>
         <div>{{ ACTION_LABEL[l.action_type] ?? l.action_type }}</div>

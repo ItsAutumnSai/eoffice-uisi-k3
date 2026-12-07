@@ -11,7 +11,8 @@ export interface SessionUser {
   email: string;
   role: Role;
   is_admin: boolean;
-  division_id: number;
-  division_code: string;
-  division_name: string;
+  /** null only for Kepala Kemahasiswaan, who stands above the divisions. */
+  division_id: number | null;
+  division_code: string | null;
+  division_name: string | null;
 }

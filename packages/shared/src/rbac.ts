@@ -22,6 +22,25 @@ export function canReadAllApproved(user: Pick<SessionUser, 'role'> | undefined):
   return !!user && OVERSIGHT_ROLES.includes(user.role);
 }
 
+// Kepala Kemahasiswaan has no division, so no division workspace: no own letters, drafts,
+// templates or KORIN inbox.
+export const NO_DIVISION = 'Akun Kepala Kemahasiswaan tidak memiliki ruang kerja divisi';
+
+/** The user's division id, or 403 for an account without a division. */
+export function requireDivision(user: Pick<SessionUser, 'division_id'>): number {
+  if (user.division_id === null) throw new HttpError(403, NO_DIVISION);
+  return user.division_id;
+}
+
+// FR-11: sending a letter to another division is a staff task. A Kepala Divisi's approval
+// already forwards the letter to Kepala Kemahasiswaan.
+export const KORIN_SENDER_ROLES: readonly Role[] = ['STAFF'];
+export const KORIN_DENIED = 'Hanya staf divisi pemilik surat yang dapat mengirim KORIN';
+
+export function canSendKorin(user: Pick<SessionUser, 'role'> | undefined): boolean {
+  return !!user && KORIN_SENDER_ROLES.includes(user.role);
+}
+
 /** Route middleware: only approvers (Kepala Divisi) may continue. */
 export const requireApprover: RequestHandler = (req, _res, next) => {
   if (!isApprover(req.user)) throw new HttpError(403, APPROVAL_DENIED);

@@ -1,6 +1,7 @@
 // FR-11: sending approved letters to another division (KORIN) and the receiving inbox.
 import { pool, withTransaction, type Db, type RowDataPacket } from '@eoffice/shared/db.ts';
-import { HttpError, conflict, errno, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import { HttpError, conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import { KORIN_DENIED, canSendKorin, requireDivision } from '@eoffice/shared/rbac.ts';
 import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
 import { assertWorkspaceAccess, getDocument, logAction } from './documents.ts';
 
@@ -8,13 +9,14 @@ export const NO_TARGET = 'Pilih divisi atau pejabat tujuan pengiriman';
 
 /**
  * Sends an approved letter of the user's own division to another division, with an
- * optional disposition note. Any member of the owning division may send it.
+ * optional disposition note. Only staff of the owning division may send it.
  */
 export async function sendKorin(
   user: SessionUser,
   id: number,
   { divisionId, note = null }: { divisionId: number | null; note?: string | null },
 ): Promise<RowDataPacket[]> {
+  if (!canSendKorin(user)) throw forbidden(KORIN_DENIED);
   if (!divisionId) throw new HttpError(400, NO_TARGET);
   return withTransaction(async (conn) => {
     const [[doc]] = await conn.query<RowDataPacket[]>(`SELECT * FROM documents WHERE id = ? FOR UPDATE`, [id]);
@@ -70,6 +72,7 @@ export async function listInbox(
   user: SessionUser,
   { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {},
 ): Promise<{ data: RowDataPacket[]; unread: number }> {
+  requireDivision(user);
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT doc.id, doc.title, doc.archive_number, doc.status, c.name AS category_name,
             r.id AS routing_id, sd.name AS sender_division_name, sd.code AS sender_division_code,

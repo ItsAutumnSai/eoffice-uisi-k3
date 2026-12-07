@@ -112,7 +112,7 @@ load();
         <div class="paper-wrap">
           <LetterPaper
             title="[Perihal surat]" :letter-title="form.letterTitle.toUpperCase() || 'JUDUL SURAT'" :form-code="form.formCode"
-            number-placeholder="Diberikan saat surat diajukan" :division-name="user.division_name" recipient-name="[Divisi tujuan]"
+            number-placeholder="Diberikan saat surat diajukan" :division-name="user.division_name ?? ''" recipient-name="[Divisi tujuan]"
           >
             <template #body><EditorContent :editor="editor" class="letter-body" /></template>
           </LetterPaper>

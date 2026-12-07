@@ -65,10 +65,14 @@ documentsRouter.get('/', async (req, res) => {
 });
 
 // Kepala Kemahasiswaan: approved letters of all divisions (403 for everyone else).
-const approvedQuery = paging.extend({ division_id: z.coerce.number().int().positive().optional().catch(undefined) });
+// processed=1 lists the history (letters already processed) instead of the inbox.
+const approvedQuery = paging.extend({
+  division_id: z.coerce.number().int().positive().optional().catch(undefined),
+  processed: z.enum(['0', '1', 'true', 'false']).optional().catch(undefined).transform((v) => v === '1' || v === 'true'),
+});
 documentsRouter.get('/approved', async (req, res) => {
-  const { division_id: divisionId, limit, offset } = parse(approvedQuery, req.query);
-  res.json({ data: await documents.listApprovedDocuments(req.user, { divisionId, limit, offset }) });
+  const { division_id: divisionId, processed, limit, offset } = parse(approvedQuery, req.query);
+  res.json(await documents.listApprovedDocuments(req.user, { divisionId, processed, limit, offset }));
 });
 
 documentsRouter.post('/', async (req, res) => {
@@ -118,6 +122,16 @@ documentsRouter.post('/:id/korin', async (req, res) => {
 
 documentsRouter.get('/:id/korin', async (req, res) => {
   res.json({ data: await korin.listRoutings(req.user, documentId(req)) });
+});
+
+// Kepala Kemahasiswaan: mark a forwarded letter as processed (POST) or not (DELETE).
+documentsRouter.post('/:id/processed', async (req, res) => {
+  const { note } = parse(optionalNoteBody, req.body ?? {});
+  res.json({ data: await documents.setProcessed(req.user, documentId(req), { processed: true, note: note?.trim() || null }) });
+});
+
+documentsRouter.delete('/:id/processed', async (req, res) => {
+  res.json({ data: await documents.setProcessed(req.user, documentId(req), { processed: false }) });
 });
 
 documentsRouter.post('/:id/korin/read', async (req, res) => {

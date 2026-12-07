@@ -25,6 +25,8 @@ export const ACTION_LABEL: Record<string, string> = {
   CANCEL: 'Dibatalkan',
   APPROVE: 'Disetujui',
   SEND_KORIN: 'Dikirim sebagai KORIN ke divisi lain',
+  PROCESS: 'Ditandai sudah diproses oleh Kepala Kemahasiswaan',
+  UNPROCESS: 'Dikembalikan ke daftar belum diproses',
 };
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -32,6 +34,9 @@ export const ROLE_LABEL: Record<Role, string> = {
   HEAD: 'Kepala Divisi',
   STUDENT_AFFAIRS_HEAD: 'Kepala Kemahasiswaan',
 };
+
+/** Kepala Kemahasiswaan has no division: they receive the approved letters of every division. */
+export const isOversight = (u: Pick<User, 'role'>) => u.role === 'STUDENT_AFFAIRS_HEAD';
 
 export const roleLabel = (u: Pick<User, 'role' | 'division_name'>) =>
   ({ HEAD: `Kepala ${u.division_name}`, STUDENT_AFFAIRS_HEAD: 'Kepala Kemahasiswaan' } as Partial<Record<Role, string>>)[u.role]

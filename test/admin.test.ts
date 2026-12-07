@@ -116,13 +116,28 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     assert.equal((await login('dosen.baru@uisi.ac.id', 'rahasia-baru')).status, 200);
   });
 
-  test('creates a Kepala Kemahasiswaan and rejects unknown roles', async () => {
+  test('creates a Kepala Kemahasiswaan without a division and rejects unknown roles', async () => {
     const res = await api('admin', 'POST', '/api/admin/users', {
       name: 'Kepala Kemahasiswaan', email: 'kemahasiswaan@uisi.ac.id', division_id: ids.baak,
       role: 'STUDENT_AFFAIRS_HEAD', password: 'password123',
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     assert.equal(res.body.data.role, 'STUDENT_AFFAIRS_HEAD');
+    assert.equal(res.body.data.division_id, null, 'Kepala Kemahasiswaan stands above the divisions');
+    const session = await login('kemahasiswaan@uisi.ac.id', 'password123');
+    assert.equal(session.status, 200);
+    assert.equal(session.body.user.division_id, null);
+
+    // Back to staff needs a division again; promoting a staff member drops theirs.
+    const kmhs = res.body.data.id;
+    assert.equal((await api('admin', 'PATCH', `/api/admin/users/${kmhs}`, { role: 'STAFF' })).status, 400);
+    const staff = await api('admin', 'PATCH', `/api/admin/users/${kmhs}`, { role: 'STAFF', division_id: ids.baak });
+    assert.equal(staff.body.data.division_id, ids.baak);
+    const back = await api('admin', 'PATCH', `/api/admin/users/${kmhs}`, { role: 'STUDENT_AFFAIRS_HEAD' });
+    assert.equal(back.body.data.division_id, null);
+
+    const noDivision = await api('admin', 'POST', '/api/admin/users', { name: 'X', email: 'z@uisi.ac.id', password: 'password123' });
+    assert.equal(noDivision.status, 400);
     const bad = await api('admin', 'POST', '/api/admin/users', {
       name: 'X', email: 'y@uisi.ac.id', division_id: ids.baak, role: 'DEKAN', password: 'password123',
     });

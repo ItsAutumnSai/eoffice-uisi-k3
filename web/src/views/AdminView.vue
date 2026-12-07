@@ -30,7 +30,7 @@ const shownUsers = computed(() => {
   return users.value
     .filter((u) => !filter.division || u.division_id === filter.division)
     .filter((u) => !filter.role || u.role === filter.role)
-    .filter((u) => !term || [u.name, u.email, u.division_name, u.division_code].some((v) => v.toLowerCase().includes(term)));
+    .filter((u) => !term || [u.name, u.email, u.division_name, u.division_code].some((v) => (v ?? '').toLowerCase().includes(term)));
 });
 const shownDivisions = computed(() => {
   const term = q.value.trim().toLowerCase();
@@ -117,10 +117,13 @@ async function run(fn: () => Promise<void>) {
 
 const showPassword = (user: Pick<User, 'name' | 'email'>, password: string) => open({ kind: 'password', user, password });
 
+// Kepala Kemahasiswaan stands above the divisions, so the account has none.
+const noDivision = computed(() => userForm.role === 'STUDENT_AFFAIRS_HEAD');
+
 const submitUser = (editing: AdminUser | null) => run(async () => {
-  if (!userForm.division_id) throw new Error('Divisi wajib dipilih');
+  if (!noDivision.value && !userForm.division_id) throw new Error('Divisi wajib dipilih');
   const body: Record<string, unknown> = {
-    name: userForm.name, email: userForm.email, division_id: userForm.division_id, role: userForm.role,
+    name: userForm.name, email: userForm.email, division_id: noDivision.value ? null : userForm.division_id, role: userForm.role,
   };
   if (editing && !editingSelf.value) body.is_active = userForm.is_active;
   if (!editing && userForm.password) body.password = userForm.password;
@@ -231,7 +234,8 @@ load();
                     <div>{{ u.name }}<span v-if="u.id === me.id" class="sub"> (Anda)</span><div class="sub">{{ u.email }}</div></div>
                   </div>
                 </td>
-                <td>{{ u.division_name }}<div class="sub">{{ u.division_code }}</div></td>
+                <td v-if="u.division_id">{{ u.division_name }}<div class="sub">{{ u.division_code }}</div></td>
+                <td v-else>—<div class="sub">Lintas divisi</div></td>
                 <td>{{ ROLE_LABEL[u.role] ?? u.role }}<div v-if="u.is_admin"><span class="pill REVISION_REQUESTED">Admin</span></div></td>
                 <td><span class="pill" :class="{ APPROVED: u.is_active }">{{ u.is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
                 <td class="actions-col">
@@ -300,9 +304,9 @@ load();
     </div>
     <div class="grid-2">
       <div class="field">
-        <label for="f-division">Divisi <span class="req">*</span></label>
-        <select id="f-division" v-model="userForm.division_id" class="select" required>
-          <option value="">Pilih divisi</option>
+        <label for="f-division">Divisi <span v-if="!noDivision" class="req">*</span></label>
+        <select id="f-division" v-model="userForm.division_id" class="select" :required="!noDivision" :disabled="noDivision">
+          <option value="">{{ noDivision ? 'Tanpa divisi (lintas divisi)' : 'Pilih divisi' }}</option>
           <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }} ({{ d.code }}){{ d.is_active ? '' : ' — nonaktif' }}</option>
         </select>
       </div>

@@ -182,7 +182,7 @@ watch(() => [form.title, form.categoryId, form.recipientId, form.attachment], ()
         <div class="paper-wrap">
           <LetterPaper
             :title="form.title" :letter-title="letterTitle" :form-code="formCode" :category-name="categoryName"
-            :status="doc.status" :archive-number="doc.archive_number" :division-name="user.division_name"
+            :status="doc.status" :archive-number="doc.archive_number" :division-name="user.division_name ?? ''"
             :recipient-name="recipientName" :attachment="form.attachment" :submitted-at="doc.submitted_at" :signer-name="signerName"
           >
             <template #body>

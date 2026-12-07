@@ -4,6 +4,7 @@
 // Removing a template only hides it, so letters written with it keep their reference.
 import { pool, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
 import { HttpError, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import { requireDivision } from '@eoffice/shared/rbac.ts';
 import type { SessionUser } from '@eoffice/shared/types.ts';
 
 export interface TemplateInput {
@@ -67,11 +68,12 @@ export async function createTemplate(
   input: Required<Pick<TemplateInput, 'name' | 'letterTitle' | 'content'>> & TemplateInput & { shared?: boolean },
 ) {
   if (input.shared && !user.is_admin) throw forbidden('Hanya admin yang dapat membuat template untuk semua divisi');
+  const divisionId = input.shared ? null : requireDivision(user);
   await assertCategory(input.categoryId);
   const [result] = await pool.query<ResultSetHeader>(
     `INSERT INTO letter_templates (division_id, name, letter_title, form_code, category_id, content, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [input.shared ? null : user.division_id, input.name, input.letterTitle, input.formCode ?? null,
+    [divisionId, input.name, input.letterTitle, input.formCode ?? null,
       input.categoryId ?? null, input.content, user.id],
   );
   return getTemplate(user, result.insertId);

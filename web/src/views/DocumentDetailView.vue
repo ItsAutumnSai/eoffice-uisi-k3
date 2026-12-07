@@ -7,7 +7,7 @@ import LetterPaper from '../components/LetterPaper.vue';
 import PageHead from '../components/PageHead.vue';
 import StatusPill from '../components/StatusPill.vue';
 import StatusTimeline from '../components/StatusTimeline.vue';
-import { ACTION_LABEL, CANCELLABLE, EDITABLE, STATUS_LABEL, fmtDate } from '../lib/format';
+import { ACTION_LABEL, CANCELLABLE, EDITABLE, STATUS_LABEL, fmtDate, isOversight } from '../lib/format';
 import type { DocumentLog, LetterDocument } from '../lib/types';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
@@ -31,9 +31,10 @@ const isAuthor = computed(() => doc.value?.created_by === user.id);
 const reviewing = computed(() => isHead.value && doc.value?.status === 'SUBMITTED');
 const editable = computed(() => !!doc.value && EDITABLE.includes(doc.value.status));
 const cancellable = computed(() => !!doc.value && CANCELLABLE.includes(doc.value.status));
-const oversight = computed(() => user.role === 'STUDENT_AFFAIRS_HEAD');
+const oversight = isOversight(user);
 const backTo = computed(() => {
-  if (received.value) return oversight.value && doc.value?.status === 'APPROVED' ? '/disahkan' : '/korin';
+  if (oversight) return doc.value?.processed_at ? '/disahkan/riwayat' : '/disahkan';
+  if (received.value) return '/korin';
   return isHead.value ? '/' : '/dokumen';
 });
 
@@ -65,6 +66,25 @@ async function loadHistory() {
     if (!isUnauthorized(err)) historyError.value = errorMessage(err);
   } finally {
     historyLoading.value = false;
+  }
+}
+
+// Kepala Kemahasiswaan: mark the forwarded letter as processed (it moves to the history) or back.
+async function setProcessed(processed: boolean) {
+  busy.value = true;
+  try {
+    const { data } = await api<{ data: LetterDocument }>(`/api/documents/${props.id}/processed`, {
+      method: processed ? 'POST' : 'DELETE', body: processed ? { note: note.value.trim() || null } : {},
+    });
+    doc.value = data;
+    note.value = '';
+    ui.notify(processed ? 'Surat ditandai sudah diproses dan dipindahkan ke riwayat.' : 'Surat dikembalikan ke Surat Masuk.');
+    ui.refreshBadges();
+    loadHistory();
+  } catch (err) {
+    ui.notify(errorMessage(err), 'error');
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -152,6 +172,28 @@ load();
               <div class="kv"><div class="k">Divisi pemilik</div><div class="v">{{ doc.division_name }}</div></div>
               <div v-if="doc.recipient_division_name" class="kv"><div class="k">Divisi tujuan</div><div class="v">{{ doc.recipient_division_name }}</div></div>
               <div class="kv"><div class="k">Tanggal pengajuan</div><div class="v">{{ fmtDate(doc.submitted_at) }}</div></div>
+              <div v-if="doc.status === 'APPROVED' && !oversight" class="kv">
+                <div class="k">Kepala Kemahasiswaan</div>
+                <div class="v">{{ doc.processed_at ? `Sudah diproses · ${fmtDate(doc.processed_at)}` : 'Diteruskan, belum diproses' }}</div>
+              </div>
+            </div>
+          </div>
+          <div v-if="oversight && doc.status === 'APPROVED'" class="panel">
+            <h3>Tindak lanjut Kemahasiswaan</h3>
+            <div class="body">
+              <template v-if="doc.processed_at">
+                <div class="kv"><div class="k">Status</div><div class="v"><span class="pill APPROVED">Sudah diproses</span></div></div>
+                <div class="kv"><div class="k">Diproses</div><div class="v">{{ fmtDate(doc.processed_at) }} · {{ doc.processed_by_name }}</div></div>
+                <button class="btn btn-block" :disabled="busy" @click="setProcessed(false)"><AppIcon name="arrowLeft" />Kembalikan ke Surat Masuk</button>
+              </template>
+              <template v-else>
+                <div class="field">
+                  <label for="process-note">Catatan tindak lanjut</label>
+                  <textarea id="process-note" v-model="note" class="textarea" maxlength="2000" placeholder="Opsional, mis. sudah diteruskan ke BEM" />
+                </div>
+                <button class="btn btn-primary btn-block" :disabled="busy" @click="setProcessed(true)"><AppIcon name="check" />Tandai sudah diproses</button>
+                <p class="hint">Surat pindah ke Riwayat Diproses dan tetap dapat dibuka. Divisi pemilik melihat tanda ini di riwayat surat.</p>
+              </template>
             </div>
           </div>
           <div v-if="reviewing" class="panel">
@@ -180,7 +222,7 @@ load();
               <p class="hint">{{ doc.status === 'SUBMITTED' ? 'Membatalkan akan mengembalikan nomor surat ke pool.' : 'Nomor surat diberikan saat dokumen diajukan.' }}</p>
             </div>
           </div>
-          <KorinPanel :key="doc.status" :doc="doc" :received="received" @sent="loadHistory" />
+          <KorinPanel v-if="!oversight" :key="doc.status" :doc="doc" :received="received" @sent="loadHistory" />
           <div class="panel">
             <h3>Riwayat perjalanan surat</h3>
             <div class="body">
