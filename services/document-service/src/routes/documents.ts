@@ -26,11 +26,17 @@ const listQuery = paging.extend({
   status: z.enum(DOCUMENT_STATUSES, { error: 'status tidak valid' }).optional(),
 });
 
+// attachment ("Lampiran"): text, '' or null clears it.
+const attachment = z.string({ error: 'attachment tidak valid' }).trim().max(255, 'attachment maksimal 255 karakter')
+  .transform((v) => v || null).nullable().optional();
+
 const createBody = z.object({
   title: required('title', 255),
   content: absent(string('content')),
   category_id: id('category_id'),
+  template_id: id('template_id').nullish(),
   recipient_division_id: recipient,
+  attachment,
 });
 
 const updateBody = z.object({
@@ -38,6 +44,7 @@ const updateBody = z.object({
   content: absent(string('content')),
   category_id: absent(id('category_id')),
   recipient_division_id: recipient,
+  attachment,
 });
 
 const noteBody = z.object({ note: required('note') });
@@ -70,7 +77,9 @@ documentsRouter.post('/', async (req, res) => {
     title: body.title,
     content: body.content,
     categoryId: body.category_id,
+    templateId: body.template_id ?? null,
     recipientDivisionId: body.recipient_division_id ?? null,
+    attachment: body.attachment ?? null,
   });
   res.status(201).json({ data: doc });
 });
@@ -93,6 +102,7 @@ documentsRouter.patch('/:id', async (req, res) => {
     content: body.content,
     categoryId: body.category_id,
     recipientDivisionId: body.recipient_division_id,
+    attachment: body.attachment,
   });
   res.json({ data: doc });
 });

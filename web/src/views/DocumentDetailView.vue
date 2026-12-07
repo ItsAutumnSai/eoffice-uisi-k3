@@ -135,8 +135,10 @@ load();
           </div>
           <div class="paper-wrap">
             <LetterPaper
-              :title="doc.title" :category-name="doc.category_name" :status="doc.status" :archive-number="doc.archive_number"
-              :division-name="doc.division_name" :recipient-name="doc.recipient_division_name" :submitted-at="doc.submitted_at" :content="doc.content"
+              :title="doc.title" :letter-title="doc.letter_title" :form-code="doc.form_code" :category-name="doc.category_name"
+              :status="doc.status" :archive-number="doc.archive_number" :division-name="doc.division_name"
+              :recipient-name="doc.recipient_division_name" :attachment="doc.attachment" :submitted-at="doc.submitted_at"
+              :signer-name="doc.signer_name" :content="doc.content"
             />
           </div>
         </section>

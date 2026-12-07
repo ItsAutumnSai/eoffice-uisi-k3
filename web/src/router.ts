@@ -8,10 +8,12 @@ import DocumentListView from './views/DocumentListView.vue';
 import KorinInboxView from './views/KorinInboxView.vue';
 import LoginView from './views/LoginView.vue';
 import SsoView from './views/SsoView.vue';
+import TemplatePickerView from './views/TemplatePickerView.vue';
 
 // The editor (TipTap) and the admin pages load on first use.
 const EditorView = () => import('./views/EditorView.vue');
 const AdminView = () => import('./views/AdminView.vue');
+const TemplateEditorView = () => import('./views/TemplateEditorView.vue');
 
 // Hash URLs (#/dokumen/5) keep old links working and let Google sign-in return to /#/sso.
 export const router = createRouter({
@@ -41,7 +43,21 @@ export const router = createRouter({
           props: (route) => ({ id: Number(route.params.id) }),
           meta: { nav: 'dokumen', crumb: 'Detail Dokumen' },
         },
-        { path: 'buat', component: EditorView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true } },
+        { path: 'buat', component: TemplatePickerView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru' } },
+        { path: 'buat/kosong', component: EditorView, meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true } },
+        {
+          path: 'buat/:templateId(\\d+)',
+          component: EditorView,
+          props: (route) => ({ templateId: Number(route.params.templateId) }),
+          meta: { nav: 'buat', crumb: 'Buat Dokumen Baru', editor: true },
+        },
+        { path: 'template/baru', component: TemplateEditorView, meta: { nav: 'buat', crumb: 'Template Baru' } },
+        {
+          path: 'template/:id(\\d+)',
+          component: TemplateEditorView,
+          props: (route) => ({ id: Number(route.params.id) }),
+          meta: { nav: 'buat', crumb: 'Edit Template' },
+        },
         {
           path: 'dokumen/:id(\\d+)/edit',
           component: EditorView,

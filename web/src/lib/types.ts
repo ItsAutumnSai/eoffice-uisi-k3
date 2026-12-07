@@ -21,6 +21,8 @@ export interface Division {
   id: number;
   code: string;
   name: string;
+  /** Current Kepala Divisi, printed in the signature block before approval. */
+  head_name?: string | null;
 }
 
 export interface Category {
@@ -40,6 +42,12 @@ export interface LetterDocument {
   created_by_name: string;
   recipient_division_id: number | null;
   recipient_division_name: string | null;
+  template_id: number | null;
+  letter_title: string | null;
+  form_code: string | null;
+  attachment: string | null;
+  /** Who signs: the approver, otherwise the current head (detail only). */
+  signer_name?: string | null;
   title: string;
   content?: string | null;
   status: DocumentStatus;
@@ -102,4 +110,21 @@ export interface AdminDivision extends Division {
   is_active: boolean;
   user_count: number;
   created_at: string;
+}
+
+export interface LetterTemplate {
+  id: number;
+  division_id: number | null;
+  division_name: string | null;
+  name: string;
+  letter_title: string;
+  form_code: string | null;
+  category_id: number | null;
+  category_name: string | null;
+  content: string;
+  created_by: number | null;
+  created_by_name: string | null;
+  shared: boolean;
+  can_edit: boolean;
+  updated_at: string;
 }

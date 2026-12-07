@@ -54,7 +54,7 @@ services:
     build: { context: ., target: document-service }
     labels:
       - traefik.enable=true
-      - traefik.http.routers.document.rule=PathPrefix(`/api/documents`) || PathPrefix(`/api/korin`) || PathPrefix(`/api/categories`)
+      - traefik.http.routers.document.rule=PathPrefix(`/api/documents`) || PathPrefix(`/api/korin`) || PathPrefix(`/api/categories`) || PathPrefix(`/api/templates`)
       - traefik.http.services.document.loadbalancer.server.port=3000
       - traefik.http.services.document.loadbalancer.healthcheck.path=/healthz
 

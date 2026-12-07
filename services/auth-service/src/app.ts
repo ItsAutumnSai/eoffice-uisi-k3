@@ -28,7 +28,12 @@ export function createApp() {
 
     // FR-09: choices for "Divisi/Penerima Tujuan" in the letter form.
     app.get('/api/divisions', async (_req, res) => {
-      const [rows] = await pool.query<RowDataPacket[]>(`SELECT id, code, name FROM divisions WHERE is_active = TRUE ORDER BY name`);
+      // head_name: printed in the signature block of a letter that is not approved yet.
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT d.id, d.code, d.name,
+                (SELECT h.name FROM users h WHERE h.division_id = d.id AND h.role = 'HEAD' AND h.is_active = TRUE ORDER BY h.id LIMIT 1) AS head_name
+         FROM divisions d WHERE d.is_active = TRUE ORDER BY d.name`,
+      );
       res.json({ data: rows });
     });
   });

@@ -1,33 +1,32 @@
 <script setup lang="ts">
-// FR-09: write a letter on the paper template with the TipTap editor. The schema only
-// allows the formatting a letter needs (paragraphs, bold, italic, underline, a heading,
-// lists, quotes), so pasted content cannot bring in anything else.
-import { Placeholder } from '@tiptap/extensions';
-import StarterKit from '@tiptap/starter-kit';
-import { EditorContent, useEditor } from '@tiptap/vue-3';
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+// FR-09: write a letter on the paper layout. A new letter starts from a template
+// (#/buat/:templateId) or blank (#/buat/kosong); an existing draft opens at #/dokumen/:id/edit.
+import { EditorContent } from '@tiptap/vue-3';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, errorMessage, isUnauthorized } from '../api';
 import AppIcon from '../components/AppIcon.vue';
+import EditorToolbar from '../components/EditorToolbar.vue';
 import LetterPaper from '../components/LetterPaper.vue';
 import PageHead from '../components/PageHead.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { EDITABLE } from '../lib/format';
-import type { IconName } from '../lib/icons';
-import { plainText, sanitize } from '../lib/sanitize';
-import type { Category, Division, LetterDocument } from '../lib/types';
+import { editorHasText, useLetterEditor } from '../lib/letterEditor';
+import { sanitize } from '../lib/sanitize';
+import type { Category, Division, LetterDocument, LetterTemplate } from '../lib/types';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
 
-const props = defineProps<{ id?: number }>();
+const props = defineProps<{ id?: number; templateId?: number }>();
 const user = useSession().user!;
 const ui = useUi();
 const router = useRouter();
 
 const categories = ref<Category[]>([]);
 const divisions = ref<Division[]>([]);
+const template = ref<LetterTemplate | null>(null);
 const doc = ref<Partial<LetterDocument>>({ status: 'DRAFT' });
-const form = reactive({ title: '', categoryId: '' as number | '', recipientId: '' as number | '' });
+const form = reactive({ title: '', categoryId: '' as number | '', recipientId: '' as number | '', attachment: '' });
 const loaded = ref(false);
 const loadError = ref('');
 const saved = ref(false);
@@ -36,60 +35,36 @@ const invalid = reactive({ title: false, category: false, content: false });
 const titleInput = ref<HTMLInputElement>();
 const categorySelect = ref<HTMLSelectElement>();
 
-const editor = useEditor({
-  extensions: [
-    StarterKit.configure({
-      heading: { levels: [3] },
-      code: false,
-      codeBlock: false,
-      strike: false,
-      horizontalRule: false,
-      link: false,
-    }),
-    Placeholder.configure({ placeholder: 'Tuliskan isi surat Anda di sini…' }),
-  ],
-  editorProps: {
-    attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Isi surat' },
-  },
-  onUpdate: () => {
+const editor = useLetterEditor({
+  placeholder: 'Tuliskan isi surat Anda di sini…',
+  onChange: () => {
     saved.value = false;
     if (invalid.content && hasContent()) invalid.content = false;
   },
 });
-onBeforeUnmount(() => editor.value?.destroy());
 
-const hasContent = () => !!plainText(editor.value?.getHTML());
+const hasContent = () => editorHasText(editor.value?.getHTML());
 const words = computed(() => (editor.value?.getText().trim().match(/\S+/g) ?? []).length);
 const categoryName = computed(() => categories.value.find((c) => c.id === form.categoryId)?.name ?? '');
 const recipientName = computed(() => divisions.value.find((d) => d.id === form.recipientId)?.name ?? null);
+const letterTitle = computed(() => doc.value.letter_title ?? template.value?.letter_title ?? null);
+const formCode = computed(() => doc.value.form_code ?? template.value?.form_code ?? null);
+const signerName = computed(() => doc.value.signer_name ?? divisions.value.find((d) => d.id === user.division_id)?.head_name ?? null);
 
-interface Tool { icon: IconName; title: string; active?: () => boolean; run: () => void }
-const tools = computed<(Tool | 'sep')[]>(() => {
-  const chain = () => editor.value!.chain().focus();
-  const is = (name: string, attrs?: Record<string, unknown>) => () => !!editor.value?.isActive(name, attrs);
-  return [
-    { icon: 'pilcrow', title: 'Paragraf', active: is('paragraph'), run: () => chain().setParagraph().run() },
-    'sep',
-    { icon: 'bold', title: 'Tebal', active: is('bold'), run: () => chain().toggleBold().run() },
-    { icon: 'italic', title: 'Miring', active: is('italic'), run: () => chain().toggleItalic().run() },
-    { icon: 'heading', title: 'Judul', active: is('heading', { level: 3 }), run: () => chain().toggleHeading({ level: 3 }).run() },
-    { icon: 'list', title: 'Daftar berpoin', active: is('bulletList'), run: () => chain().toggleBulletList().run() },
-    { icon: 'listOrdered', title: 'Daftar bernomor', active: is('orderedList'), run: () => chain().toggleOrderedList().run() },
-  ];
-});
-
-async function load(id: number | undefined) {
+async function load(id: number | undefined, templateId: number | undefined) {
   loaded.value = false;
   loadError.value = '';
   try {
-    const [cats, divs, existing] = await Promise.all([
+    const [cats, divs, existing, tpl] = await Promise.all([
       api<{ data: Category[] }>('/api/categories'),
       api<{ data: Division[] }>('/api/divisions'),
       id ? api<{ data: LetterDocument }>(`/api/documents/${id}`) : null,
+      !id && templateId ? api<{ data: LetterTemplate }>(`/api/templates/${templateId}`) : null,
     ]);
     categories.value = cats.data;
     divisions.value = divs.data;
     doc.value = existing?.data ?? { status: 'DRAFT' };
+    template.value = tpl?.data ?? null;
   } catch (err) {
     if (!isUnauthorized(err)) loadError.value = errorMessage(err);
     return;
@@ -100,9 +75,10 @@ async function load(id: number | undefined) {
     return;
   }
   form.title = doc.value.title ?? '';
-  form.categoryId = doc.value.category_id ?? '';
+  form.categoryId = doc.value.category_id ?? template.value?.category_id ?? '';
   form.recipientId = doc.value.recipient_division_id ?? '';
-  editor.value?.commands.setContent(sanitize(doc.value.content), { emitUpdate: false });
+  form.attachment = doc.value.attachment ?? '';
+  editor.value?.commands.setContent(sanitize(id ? doc.value.content : template.value?.content), { emitUpdate: false });
   Object.assign(invalid, { title: false, category: false, content: false });
   saved.value = !!id;
   ui.crumb = id ? 'Edit Dokumen' : 'Buat Dokumen Baru';
@@ -127,16 +103,18 @@ function validate(): boolean {
 
 async function save(): Promise<boolean> {
   if (!validate()) return false;
-  const body = {
+  const body: Record<string, unknown> = {
     title: form.title.trim(),
     category_id: form.categoryId,
     recipient_division_id: form.recipientId || null,
+    attachment: form.attachment.trim() || null,
     content: sanitize(editor.value!.getHTML()),
   };
-  const { data } = doc.value.id
-    ? await api<{ data: LetterDocument }>(`/api/documents/${doc.value.id}`, { method: 'PATCH', body })
-    : await api<{ data: LetterDocument }>('/api/documents', { method: 'POST', body });
   const created = !doc.value.id;
+  if (created && template.value) body.template_id = template.value.id;
+  const { data } = created
+    ? await api<{ data: LetterDocument }>('/api/documents', { method: 'POST', body })
+    : await api<{ data: LetterDocument }>(`/api/documents/${doc.value.id}`, { method: 'PATCH', body });
   doc.value = data;
   saved.value = true;
   // A new draft gets its own URL; the editor instance is kept (see AppShell).
@@ -169,12 +147,12 @@ async function submit() {
   }
 }
 
-// The same editor serves #/buat and #/dokumen/:id/edit. Reload only when the URL points at
-// another letter, not when a new draft has just been given its id.
-watch(() => props.id, (id) => {
-  if (id === undefined || id !== doc.value.id) load(id);
+// The same editor serves #/buat/… and #/dokumen/:id/edit. Reload only when the URL points at
+// another letter or template, not when a new draft has just been given its id.
+watch(() => [props.id, props.templateId] as const, ([id, templateId]) => {
+  if (id === undefined || id !== doc.value.id) load(id, templateId);
 }, { immediate: true });
-watch(() => [form.title, form.categoryId, form.recipientId], () => {
+watch(() => [form.title, form.categoryId, form.recipientId, form.attachment], () => {
   saved.value = false;
   if (invalid.title && form.title.trim()) invalid.title = false;
   if (invalid.category && form.categoryId) invalid.category = false;
@@ -191,27 +169,21 @@ watch(() => [form.title, form.categoryId, form.recipientId], () => {
         <div class="ic"><AppIcon name="x" /></div>
         <h3>Gagal memuat editor</h3>
         <p>{{ loadError }}</p>
-        <RouterLink class="btn" to="/"><AppIcon name="arrowLeft" />Kembali</RouterLink>
+        <RouterLink class="btn" to="/buat"><AppIcon name="arrowLeft" />Kembali</RouterLink>
       </div>
     </div>
     <div v-show="loaded && !loadError" class="split">
       <section class="card">
         <div class="preview-head">
           <div><strong>Editor lembar surat</strong><span class="sub">Isi kolom berlatar kuning langsung pada kertas.</span></div>
-          <span class="chip">A4 · Potret</span>
+          <span class="chip">{{ template?.name ?? (letterTitle ? 'Template' : 'Surat kosong') }}</span>
         </div>
-        <div class="toolbar" role="toolbar" aria-label="Format teks">
-          <template v-for="(t, i) in tools" :key="i">
-            <span v-if="t === 'sep'" class="sep" />
-            <button v-else type="button" :title="t.title" :aria-label="t.title" :class="{ on: t.active?.() }" :aria-pressed="t.active?.()" @mousedown.prevent="t.run()">
-              <AppIcon :name="t.icon" />
-            </button>
-          </template>
-        </div>
+        <EditorToolbar :editor="editor" />
         <div class="paper-wrap">
           <LetterPaper
-            :title="form.title" :category-name="categoryName" :status="doc.status" :archive-number="doc.archive_number"
-            :division-name="user.division_name" :recipient-name="recipientName" :submitted-at="doc.submitted_at" show-recipient
+            :title="form.title" :letter-title="letterTitle" :form-code="formCode" :category-name="categoryName"
+            :status="doc.status" :archive-number="doc.archive_number" :division-name="user.division_name"
+            :recipient-name="recipientName" :attachment="form.attachment" :submitted-at="doc.submitted_at" :signer-name="signerName"
           >
             <template #body>
               <EditorContent :editor="editor" class="letter-body" :class="{ 'is-invalid': invalid.content }" />
@@ -228,7 +200,7 @@ watch(() => [form.title, form.categoryId, form.recipientId], () => {
               <label for="title">Perihal <span class="req">*</span></label>
               <input
                 id="title" ref="titleInput" v-model="form.title" class="text-input" :class="{ 'is-invalid': invalid.title }" maxlength="255"
-                placeholder="Contoh: Undangan rapat koordinasi" :aria-invalid="invalid.title" aria-describedby="title-error"
+                placeholder="Contoh: Permohonan Permintaan Souvenir" :aria-invalid="invalid.title" aria-describedby="title-error"
               >
               <p v-if="invalid.title" id="title-error" class="field-error">Perihal wajib diisi.</p>
             </div>
@@ -244,12 +216,16 @@ watch(() => [form.title, form.categoryId, form.recipientId], () => {
               <p v-if="invalid.category" id="category-error" class="field-error">Pilih kategori kode arsip.</p>
             </div>
             <div class="field">
-              <label for="recipient">Divisi/Penerima Tujuan</label>
+              <label for="recipient">Yang terhormat (divisi tujuan)</label>
               <select id="recipient" v-model="form.recipientId" class="select">
                 <option value="">Belum ditentukan</option>
                 <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }} ({{ d.code }})</option>
               </select>
-              <p class="hint">Dicetak sebagai "Kepada" pada surat. Surat dimiliki oleh Divisi {{ user.division_name }}.</p>
+              <p class="hint">Dicetak sebagai "Kepala …" pada surat. Surat dimiliki oleh Divisi {{ user.division_name }}.</p>
+            </div>
+            <div class="field">
+              <label for="attachment">Lampiran</label>
+              <input id="attachment" v-model="form.attachment" class="text-input" maxlength="255" placeholder="Kosongkan jika tidak ada (dicetak -)">
             </div>
             <p v-if="invalid.content" class="field-error">Isi surat wajib diisi. Tuliskan isi surat pada lembar di sebelah kiri.</p>
           </div>
