@@ -1,6 +1,8 @@
 # eoffice-uisi-k3
 
-E-Office web app (Node.js + Express + MySQL 8) with a no-build frontend in `public/`.
+E-Office web app: a Vue 3 + Vite frontend (`web/`) on a Node.js + TypeScript + Express API with MySQL 8.
+The backend runs its `.ts` files directly on Node 24+ (type stripping), so there is no compile step; `npm run typecheck` runs `tsc`.
+Target architecture: [docs/architecture.html](docs/architecture.html).
 Implemented so far: **FR-10** division workspaces and **FR-05** archive numbering (including the FR-02 transaction lock).
 
 ![ERD](docs/erd.png)
@@ -12,8 +14,11 @@ cp .env.example .env      # fill in DB_PASSWORD and JWT_SECRET
 npm install
 npm run db:migrate        # apply db/migrations
 npm run db:seed           # dummy divisions, users, archive-code catalog
-npm run dev               # http://localhost:3000  (login page + workspace)
+npm run build             # build the web app into web/dist
+npm run dev               # http://localhost:3000  (gateway + services, restarts on change)
 ```
+
+While working on the frontend, run `npm run web:dev` next to `npm run dev` and open http://localhost:5173: Vite reloads on every change and forwards `/api` to port 3000.
 
 `npm run db:fresh` drops every table, then migrates and seeds again.
 `npm run erd` regenerates `docs/erd.svg` and `docs/erd.png` from the live schema (needs `google-chrome`).
@@ -24,16 +29,16 @@ To make an existing account an admin (e.g. the first real admin): `npm run admin
 
 ## Frontend
 
-`public/` is served by the same Express app, so there is nothing to build. The pages follow the Figma file *E-Office* (Instrument Sans, `#27272a` / `#cb3737`):
+`web/` is a Vue 3 app (Vue Router with hash URLs, Pinia for the session) built by Vite into `web/dist`, which Express serves. The letter editor is TipTap. The pages follow the Figma file *E-Office* (Instrument Sans, `#27272a` / `#cb3737`):
 
 - **Login** (`#/login`): email + password against `POST /api/auth/login`. "Ingat saya" keeps the token in `localStorage`, otherwise `sessionStorage`. The Google button signs in with Google when it is configured (see below).
 - **Beranda** (`#/`): HEAD sees the approval queue (submitted documents of their division), STAFF sees their own letters and drafts.
 - **Dokumen Divisi** (`#/dokumen`): the whole division workspace (FR-10), filterable by status.
-- **Approval rights** (FR-06): approve, reject and request-revision go through the `requireApprover` middleware (`src/rbac.js`). Only a Kepala Divisi (`HEAD`) of the letter's own division may use them; anyone else gets 403 `Wewenang ditolak: Hanya Kepala Divisi yang dapat menyetujui surat`, and the buttons are only shown to that head. The role is read from the database on every request, so changes apply immediately.
+- **Approval rights** (FR-06): approve, reject and request-revision go through the `requireApprover` middleware (`packages/shared/src/rbac.ts`). Only a Kepala Divisi (`HEAD`) of the letter's own division may use them; anyone else gets 403 `Wewenang ditolak: Hanya Kepala Divisi yang dapat menyetujui surat`, and the buttons are only shown to that head. The role is read from the database on every request, so changes apply immediately.
 - **Detail / review** (`#/dokumen/:id`): letter preview, a vertical status timeline (FR-07, `GET /api/documents/:id/history`: status, date and time, actor with role, notes; the latest step is green when approved, yellow while waiting, red when rejected, and a rejection shows the reason and the released number), and approve / request revision / reject (HEAD) or submit / cancel (author).
 - **Admin** (`#/admin`, `#/admin/divisi`, admins only): list users (filter by division and role, search by name or email), add and edit them (division, role, active), reset passwords, and add or edit divisions and their archive code. Leaving the password empty generates a temporary one that is shown once. Users without documents or history can be deleted permanently; users with history can only be deactivated, so the audit trail stays intact. Admins cannot deactivate or delete themselves, delete other admins, or deactivate their own division. Admin rights cannot be granted or revoked from the page or API; only `npm run admin:grant` on the server can. Roles: `STAFF` (Staf), `HEAD` (Kepala Divisi), `STUDENT_AFFAIRS_HEAD` (Kepala Kemahasiswaan; its permissions come in a later FR, until then it has no approval rights). API: `/api/admin/users` (GET, POST, PATCH and DELETE `/:id`), `/api/admin/users/:id/reset-password`, `/api/admin/divisions` (GET, POST, PATCH `/:id`).
 - **KORIN** (FR-11): an approved letter can be sent to another division from its detail page (`POST /api/documents/:id/korin` with `division_id` and an optional disposition `note`). It appears in that division's **Kotak Masuk KORIN** (`#/korin`, `GET /api/korin/inbox`) with an unread badge, and the receiving division can open the letter and its history. Drafts, letters waiting for approval and rejected letters cannot be sent.
-- **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template with a small rich-text toolbar. Content is sanitized to a tag allowlist before it is saved or shown. Fields: Perihal, Kategori Kode Arsip and an optional Divisi/Penerima Tujuan (`GET /api/divisions`, printed as "Kepada"). Saving or submitting with an empty Perihal, Kategori or letter body is blocked and the empty fields are highlighted; the API also refuses to submit an empty letter.
+- **Editor** (`#/buat`, `#/dokumen/:id/edit`): letter on a paper template, written with TipTap. Its schema only allows paragraphs, bold, italic, underline, an H3 heading, lists and quotes, so pasted content cannot bring in anything else; the HTML is also sanitized to a tag allowlist before it is saved or shown. Fields: Perihal, Kategori Kode Arsip and an optional Divisi/Penerima Tujuan (`GET /api/divisions`, printed as "Kepada"). Saving or submitting with an empty Perihal, Kategori or letter body is blocked and the empty fields are highlighted; the API also refuses to submit an empty letter.
 
 ## Google sign-in
 
@@ -43,29 +48,54 @@ To make an existing account an admin (e.g. the first real admin): `npm run admin
 
 Flow: `GET /api/auth/google` redirects to Google with a one-time `state` cookie. Google returns to `/api/auth/google/callback`, where the server checks the `state`, verifies the ID token (signature, audience, verified email, allowed domain), and issues the same JWT as password login. The browser receives it at `/#/sso`. Password login keeps working alongside.
 
+## Architecture
+
+Target design: [docs/architecture.html](docs/architecture.html). What runs today:
+
+```
+browser ─▶ Traefik ─┬─ /api/auth, /api/admin, /api/divisions ──────▶ auth-service ──────┐
+                    ├─ /api/documents, /api/korin, /api/categories ─▶ document-service ──┴─▶ MySQL 8
+                    └─ everything else ─────────────────────────────▶ web (nginx + Vue)
+```
+
+| Path | What |
+|---|---|
+| `web/` | Vue 3 + Vite web app (Vue Router, Pinia, TipTap) |
+| `services/auth-service/` | password and Google sign-in, JWT, users, divisions (admin) |
+| `services/document-service/` | drafts, numbering (FR-02/05), approval (FR-06), history (FR-07), KORIN (FR-11) |
+| `packages/shared/` | config, MySQL pool and transactions, errors, Zod validation, JWT check, roles, the route table |
+| `scripts/start.ts` | runs every service plus a small gateway on one machine, without Docker |
+| `db/migrations/` | the schema, applied by `npm run db:migrate` |
+
+Every service verifies the same JWT and reloads the user from the database on each request, so division isolation (FR-10) and role checks (FR-06) hold in all of them. Only auth-service issues tokens. `packages/shared/src/routes.ts` lists which service owns which `/api` prefix; Traefik's rules in `docker-compose.yml` must match it (a test checks this).
+
+The services still share one MySQL database. archive-service, signing-service and notification-service, together with Redis/BullMQ and MinIO, arrive with FR-08, FR-12/FR-03 and FR-04.
+
 ## Deploy on a server (Docker)
 
 ```bash
 git pull
-cp .env.example .env      # first time: set DB_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET, WEB_CONCURRENCY=0
+cp .env.example .env      # first time: set DB_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET
 docker compose up -d --build
-docker compose run --rm app node scripts/seed.js   # optional dummy data
+docker compose run --rm migrate node scripts/seed.ts   # optional dummy data
 ```
 
-The app is published on `APP_PORT` (default 3000). Compose starts MySQL, applies migrations once, then starts the app. `GET /healthz` checks the app and its database connection.
+Traefik publishes the app on `APP_PORT` (default 80). Compose starts MySQL, applies migrations once, then starts the services; Traefik only sends traffic to a container once its `/healthz` (app and database) answers.
 
-Without Docker: `npm ci --omit=dev && npm run db:migrate && npm start` with `WEB_CONCURRENCY=0` in `.env`.
+HTTPS with Let's Encrypt (needed for Google sign-in on a real domain): set `DOMAIN` and `ACME_EMAIL` in `.env`, point the DNS at the server, open ports 80 and 443, then
+`docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build`.
+
+Without Docker: `npm ci && npm run build && npm run db:migrate && npm start`. `scripts/start.ts` starts each service as its own process (ports `PORT+1`, `PORT+2`) behind a small gateway on `PORT` that does Traefik's job. The Docker target `standalone` packs the same thing into one container.
 
 ### Scaling
 
-- `WEB_CONCURRENCY=0` starts one Node worker per CPU core (`node:cluster`); a crashed worker is restarted. Requests carry a JWT and no server session, so any worker can serve any request.
-- Each worker opens up to `DB_POOL_SIZE` MySQL connections. Keep `workers × DB_POOL_SIZE` under MySQL `max_connections` (compose sets 500).
-- Archive numbering stays correct with many workers or containers because the lock is in MySQL (`SELECT ... FOR UPDATE`), not in process memory.
-- To go beyond one machine, run more `app` containers behind a reverse proxy (nginx, Traefik) pointing at the same MySQL.
+- Requests carry a JWT and no server session, so any copy of a service can serve any request. Add copies with `docker compose up -d --scale document-service=3`; Traefik balances between them.
+- Each copy opens up to `DB_POOL_SIZE` MySQL connections. Keep the total across all copies under MySQL `max_connections` (compose sets 500).
+- Archive numbering stays correct with many copies because the lock is in MySQL (`SELECT ... FOR UPDATE`), not in process memory.
 
 ## Tests
 
-The integration tests wipe the database they run against, so they only run when `DB_NAME` ends in `_test` or `ALLOW_DB_RESET=1` is set:
+`npm test` starts auth-service and document-service in the test process and routes each request to its service, like the gateway. The integration tests wipe the database they run against, so they only run when `DB_NAME` ends in `_test` or `ALLOW_DB_RESET=1` is set:
 
 ```bash
 DB_NAME=eofficeuisi_test npm test   # preferred: a separate database

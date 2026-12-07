@@ -1,0 +1,132 @@
+import { Router, type Request, type RequestHandler } from 'express';
+import { notFound } from '@eoffice/shared/errors.ts';
+import * as documents from '../services/documents.ts';
+import * as korin from '../services/korin.ts';
+import { requireApprover } from '@eoffice/shared/rbac.ts';
+import { DOCUMENT_STATUSES } from '@eoffice/shared/types.ts';
+import { absent, id, paging, parse, z } from '@eoffice/shared/validation.ts';
+
+function documentId(req: Request): number {
+  const value = Number(req.params.id);
+  if (!Number.isSafeInteger(value) || value <= 0) throw notFound();
+  return value;
+}
+
+const string = (field: string, max?: number) => {
+  const base = z.string({ error: (iss) => (iss.input == null ? `${field} wajib diisi` : `${field} tidak valid`) });
+  return max ? base.max(max, `${field} maksimal ${max} karakter`) : base;
+};
+
+const required = (field: string, max?: number) => string(field, max).refine((v) => v.trim() !== '', `${field} tidak valid`);
+
+// recipient_division_id: a positive id, null to clear it, or absent to leave it unchanged.
+const recipient = id('recipient_division_id').nullable().optional();
+
+const listQuery = paging.extend({
+  status: z.enum(DOCUMENT_STATUSES, { error: 'status tidak valid' }).optional(),
+});
+
+const createBody = z.object({
+  title: required('title', 255),
+  content: absent(string('content')),
+  category_id: id('category_id'),
+  recipient_division_id: recipient,
+});
+
+const updateBody = z.object({
+  title: absent(string('title', 255)),
+  content: absent(string('content')),
+  category_id: absent(id('category_id')),
+  recipient_division_id: recipient,
+});
+
+const noteBody = z.object({ note: required('note') });
+const optionalNoteBody = z.object({ note: absent(string('note')) });
+
+// FR-11: division_id is the receiving division ('' or null means "not chosen yet",
+// answered by the service with its own message); note is the disposition note.
+const korinBody = z.object({
+  division_id: z.preprocess((v) => (v === '' ? null : v), id('division_id').nullish()),
+  note: absent(string('note', 2000)),
+});
+
+export const documentsRouter = Router();
+
+documentsRouter.get('/', async (req, res) => {
+  const { status, limit, offset } = parse(listQuery, req.query);
+  res.json({ data: await documents.listDocuments(req.user, { status, limit, offset }) });
+});
+
+documentsRouter.post('/', async (req, res) => {
+  const body = parse(createBody, req.body);
+  const doc = await documents.createDocument(req.user, {
+    title: body.title,
+    content: body.content,
+    categoryId: body.category_id,
+    recipientDivisionId: body.recipient_division_id ?? null,
+  });
+  res.status(201).json({ data: doc });
+});
+
+documentsRouter.get('/:id', async (req, res) => {
+  res.json({ data: await documents.getDocument(req.user, documentId(req)) });
+});
+
+// FR-07: /history is the name used in the backlog; /logs is kept for existing clients.
+const history: RequestHandler = async (req, res) => {
+  res.json({ data: await documents.listDocumentLogs(req.user, documentId(req)) });
+};
+documentsRouter.get('/:id/history', history);
+documentsRouter.get('/:id/logs', history);
+
+documentsRouter.patch('/:id', async (req, res) => {
+  const body = parse(updateBody, req.body);
+  const doc = await documents.updateDocument(req.user, documentId(req), {
+    title: body.title,
+    content: body.content,
+    categoryId: body.category_id,
+    recipientDivisionId: body.recipient_division_id,
+  });
+  res.json({ data: doc });
+});
+
+documentsRouter.post('/:id/korin', async (req, res) => {
+  const body = parse(korinBody, req.body);
+  const data = await korin.sendKorin(req.user, documentId(req), {
+    divisionId: body.division_id ?? null,
+    note: body.note?.trim() || null,
+  });
+  res.status(201).json({ data });
+});
+
+documentsRouter.get('/:id/korin', async (req, res) => {
+  res.json({ data: await korin.listRoutings(req.user, documentId(req)) });
+});
+
+documentsRouter.post('/:id/korin/read', async (req, res) => {
+  await korin.markRead(req.user, documentId(req));
+  res.json({ ok: true });
+});
+
+documentsRouter.post('/:id/submit', async (req, res) => {
+  res.json({ data: await documents.submitDocument(req.user, documentId(req)) });
+});
+
+documentsRouter.post('/:id/request-revision', requireApprover, async (req, res) => {
+  const { note } = parse(noteBody, req.body);
+  res.json({ data: await documents.requestRevision(req.user, documentId(req), { note }) });
+});
+
+documentsRouter.post('/:id/reject', requireApprover, async (req, res) => {
+  const { note } = parse(noteBody, req.body);
+  res.json({ data: await documents.rejectDocument(req.user, documentId(req), { note }) });
+});
+
+documentsRouter.post('/:id/cancel', async (req, res) => {
+  const { note } = parse(optionalNoteBody, req.body);
+  res.json({ data: await documents.cancelDocument(req.user, documentId(req), { note }) });
+});
+
+documentsRouter.post('/:id/approve', requireApprover, async (req, res) => {
+  res.json({ data: await documents.approveDocument(req.user, documentId(req)) });
+});

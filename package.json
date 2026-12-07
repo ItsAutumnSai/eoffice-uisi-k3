@@ -1,16 +1,20 @@
 {
   "name": "eoffice-uisi-k3",
   "version": "1.0.0",
-  "description": "E-Office UISI K3 backend",
+  "description": "E-Office UISI: Vue web app on Node.js services",
   "scripts": {
-    "test": "node --env-file=.env --test --test-concurrency=1 test/",
-    "start": "node --env-file=.env src/server.js",
-    "dev": "node --env-file=.env --watch src/server.js",
-    "db:migrate": "node --env-file=.env scripts/migrate.js",
-    "db:fresh": "node --env-file=.env scripts/migrate.js --fresh && node --env-file=.env scripts/seed.js",
-    "db:seed": "node --env-file=.env scripts/seed.js",
-    "admin:grant": "node --env-file=.env scripts/make-admin.js",
-    "erd": "node --env-file=.env scripts/erd.js"
+    "build": "npm run build -w @eoffice/web",
+    "test": "node --env-file=.env --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @eoffice/web",
+    "start": "node --env-file=.env scripts/start.ts",
+    "dev": "node --env-file=.env scripts/start.ts --watch",
+    "db:migrate": "node --env-file=.env scripts/migrate.ts",
+    "db:fresh": "node --env-file=.env scripts/migrate.ts --fresh && node --env-file=.env scripts/seed.ts",
+    "db:seed": "node --env-file=.env scripts/seed.ts",
+    "admin:grant": "node --env-file=.env scripts/make-admin.ts",
+    "erd": "node --env-file=.env scripts/erd.js",
+    "web:dev": "npm run dev -w @eoffice/web",
+    "web:build": "npm run build -w @eoffice/web"
   },
   "repository": {
     "type": "git",
@@ -26,11 +30,21 @@
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "express": "^5.3.0",
-    "google-auth-library": "^9.15.1",
-    "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.24.6"
   },
   "devDependencies": {
-    "@viz-js/viz": "^3.31.0"
-  }
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^24.19.4",
+    "@viz-js/viz": "^3.31.0",
+    "typescript": "~5.9"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "web"
+  ]
 }

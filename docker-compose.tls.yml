@@ -1,0 +1,26 @@
+# HTTPS through Let's Encrypt. Google sign-in needs HTTPS on any host except localhost.
+#   DOMAIN=eoffice.uisi.ac.id ACME_EMAIL=admin@uisi.ac.id in .env, DNS pointing at this server,
+#   ports 80 and 443 open, then:
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+# Set GOOGLE_REDIRECT_URI=https://$DOMAIN/api/auth/google/callback as well.
+services:
+  traefik:
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=letsencrypt
+      - --entrypoints.websecure.http.tls.domains[0].main=${DOMAIN:?set DOMAIN in .env}
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?set ACME_EMAIL in .env}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+    ports:
+      - "443:443"
+    volumes:
+      - letsencrypt:/letsencrypt
+
+volumes:
+  letsencrypt:
