@@ -7,8 +7,10 @@ declare module 'vue-router' {
     public?: boolean;
     /** Only for admins. */
     admin?: boolean;
+    /** Only for Kepala Kemahasiswaan. */
+    oversight?: boolean;
     /** Highlighted sidebar item. */
-    nav?: 'home' | 'buat' | 'dokumen' | 'korin' | 'admin';
+    nav?: 'home' | 'mine' | 'disahkan' | 'buat' | 'dokumen' | 'korin' | 'admin';
     /** Default breadcrumb; a page may change it (see stores/ui). */
     crumb?: string;
     /** Both editor routes share one view instance, so saving a new draft keeps the editor. */

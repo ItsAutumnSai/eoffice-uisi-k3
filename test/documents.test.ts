@@ -49,7 +49,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
     const users: Record<string, Json> = {
       kiHead: 'ki.kepala@uisi.test', kiStaff: 'ki.staf@uisi.test', kiStaff2: 'ki.staf2@uisi.test',
-      keuHead: 'keu.kepala@uisi.test', keuStaff: 'keu.staf@uisi.test',
+      keuHead: 'keu.kepala@uisi.test', keuStaff: 'keu.staf@uisi.test', kmhs: 'kemahasiswaan@uisi.test',
     };
     for (const [key, email] of Object.entries(users)) {
       const res = await api(null, 'POST', '/api/auth/login', { email, password: DUMMY_PASSWORD });
@@ -381,16 +381,16 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
     });
 
-    test('Kepala Kemahasiswaan has no approval rights (until its own FR defines them)', async () => {
+    test('Kepala Kemahasiswaan has no approval rights, even in its own division', async () => {
       const [[staff]] = await pool.query(`SELECT division_id, password_hash FROM users WHERE email = 'ki.staf@uisi.test'`);
       await pool.query(
         `INSERT INTO users (division_id, name, email, password_hash, role) VALUES (?, 'Kepala Kemahasiswaan', 'kmhs.rbac@uisi.test', ?, 'STUDENT_AFFAIRS_HEAD')`,
         [staff.division_id, staff.password_hash],
       );
       const { DUMMY_PASSWORD } = await import('../scripts/seed.ts');
-      tokens.kmhs = (await api(null, 'POST', '/api/auth/login', { email: 'kmhs.rbac@uisi.test', password: DUMMY_PASSWORD })).body.token;
+      tokens.kmhsKi = (await api(null, 'POST', '/api/auth/login', { email: 'kmhs.rbac@uisi.test', password: DUMMY_PASSWORD })).body.token;
       const doc = (await submit('kiStaff', (await draft('kiStaff', 'Untuk kemahasiswaan')).id)).body.data;
-      const res = await api('kmhs', 'POST', `/api/documents/${doc.id}/approve`);
+      const res = await api('kmhsKi', 'POST', `/api/documents/${doc.id}/approve`);
       assert.equal(res.status, 403);
       assert.equal(res.body.error, DENIED);
       await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`);
@@ -562,6 +562,63 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       );
       const doc = await documents.submitDocument(tokens.users.kiStaff, (await draft('kiStaff')).id, { now });
       assert.equal(doc.archive_number, '001/KI/UND/03.32');
+    });
+  });
+
+  describe('Kepala Kemahasiswaan oversight', () => {
+    async function approvedIn(staff: string, head: string, title: string) {
+      const d = await draft(staff, title);
+      assert.equal((await submit(staff, d.id)).status, 200);
+      assert.equal((await api(head, 'POST', `/api/documents/${d.id}/approve`)).status, 200);
+      return d;
+    }
+
+    test('lists approved letters of every division, with the approver', async () => {
+      const ki = await approvedIn('kiStaff', 'kiHead', 'Disahkan KI');
+      const keu = await approvedIn('keuStaff', 'keuHead', 'Disahkan KEU');
+      const waiting = await draft('kiStaff', 'Masih menunggu');
+      await submit('kiStaff', waiting.id);
+
+      const res = await api('kmhs', 'GET', '/api/documents/approved?limit=100');
+      assert.equal(res.status, 200);
+      const ids = res.body.data.map((d: Json) => d.id);
+      assert.ok(ids.includes(ki.id) && ids.includes(keu.id));
+      assert.ok(!ids.includes(waiting.id), 'only approved letters');
+      assert.ok(res.body.data.every((d: Json) => d.status === 'APPROVED'));
+      const row = res.body.data.find((d: Json) => d.id === ki.id);
+      assert.equal(row.approved_by_name, tokens.users.kiHead.name);
+      assert.ok(row.approved_at);
+
+      const onlyKeu = await api('kmhs', 'GET', `/api/documents/approved?division_id=${keu.division_id}`);
+      assert.ok(onlyKeu.body.data.every((d: Json) => d.division_code === 'KEU'));
+    });
+
+    test('can open an approved letter and its history, but nothing else of other divisions', async () => {
+      const ki = await approvedIn('kiStaff', 'kiHead', 'Bisa dibuka');
+      assert.equal((await api('kmhs', 'GET', `/api/documents/${ki.id}`)).status, 200);
+      assert.equal((await api('kmhs', 'GET', `/api/documents/${ki.id}/history`)).status, 200);
+
+      const waiting = await draft('kiStaff', 'Belum disahkan');
+      await submit('kiStaff', waiting.id);
+      assert.equal((await api('kmhs', 'GET', `/api/documents/${waiting.id}`)).status, 403);
+    });
+
+    test('is read-only: no approving, editing, cancelling or sending', async () => {
+      const ki = await approvedIn('kiStaff', 'kiHead', 'Hanya baca');
+      for (const [method, path, body] of [
+        ['PATCH', `/api/documents/${ki.id}`, { title: 'Diubah' }],
+        ['POST', `/api/documents/${ki.id}/cancel`, {}],
+        ['POST', `/api/documents/${ki.id}/korin`, { division_id: 1 }],
+        ['POST', `/api/documents/${ki.id}/approve`, {}],
+      ] as const) {
+        assert.equal((await api('kmhs', method, path, body)).status, 403, `${method} ${path}`);
+      }
+    });
+
+    test('other roles cannot list all approved letters', async () => {
+      for (const who of ['kiStaff', 'kiHead']) {
+        assert.equal((await api(who, 'GET', '/api/documents/approved')).status, 403);
+      }
     });
   });
 });

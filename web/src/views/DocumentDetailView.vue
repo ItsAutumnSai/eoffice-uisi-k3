@@ -31,7 +31,11 @@ const isAuthor = computed(() => doc.value?.created_by === user.id);
 const reviewing = computed(() => isHead.value && doc.value?.status === 'SUBMITTED');
 const editable = computed(() => !!doc.value && EDITABLE.includes(doc.value.status));
 const cancellable = computed(() => !!doc.value && CANCELLABLE.includes(doc.value.status));
-const backTo = computed(() => (received.value ? '/korin' : isHead.value ? '/' : '/dokumen'));
+const oversight = computed(() => user.role === 'STUDENT_AFFAIRS_HEAD');
+const backTo = computed(() => {
+  if (received.value) return oversight.value && doc.value?.status === 'APPROVED' ? '/disahkan' : '/korin';
+  return isHead.value ? '/' : '/dokumen';
+});
 
 // The latest revision request or rejection, shown above the letter while it applies.
 const lastNote = computed(() => {
