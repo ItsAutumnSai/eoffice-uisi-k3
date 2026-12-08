@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // A letter on the UISI paper layout (after the Korespondensi Intern form): kop with the
 // form code, underlined title and number, the Yang terhormat / Dari / Lampiran / Perihal block,
-// the body, and the "Gresik, date" signature. The body is the sanitized HTML, or the editor
-// passed in the #body slot.
+// the body, and the "Gresik, date" signature. The body is the stored JSON document rendered
+// to HTML, or the editor passed in the #body slot.
 import { computed } from 'vue';
 import { LETTER_CITY, fmtLongDate, parseDate } from '../lib/format';
-import { sanitize } from '../lib/sanitize';
+import { letterHtml, type LetterContent } from '../lib/letterEditor';
 import type { DocumentStatus } from '../lib/types';
 
 const props = defineProps<{
@@ -24,13 +24,13 @@ const props = defineProps<{
   attachment?: string | null;
   submittedAt?: string | null;
   signerName?: string | null;
-  content?: string | null;
+  content?: LetterContent | null;
 }>();
 
 const heading = computed(() => props.letterTitle || props.categoryName || 'Surat');
 const number = computed(() => props.archiveNumber ?? props.numberPlaceholder
   ?? (!props.status || props.status === 'DRAFT' ? 'Belum diberikan — Draf' : 'Belum diberikan'));
-const html = computed(() => sanitize(props.content));
+const html = computed(() => letterHtml(props.content));
 const date = computed(() => fmtLongDate(parseDate(props.submittedAt) ?? new Date()));
 </script>
 
@@ -53,7 +53,7 @@ const date = computed(() => fmtLongDate(parseDate(props.submittedAt) ?? new Date
       <span>Perihal</span><span>:</span><span>{{ title || '—' }}</span>
     </div>
     <slot name="body">
-      <!-- eslint-disable-next-line vue/no-v-html -- sanitized to a tag allowlist -->
+      <!-- eslint-disable-next-line vue/no-v-html -- generated from the letter schema, text escaped -->
       <div class="letter-body" v-html="html" />
     </slot>
     <div class="sign">

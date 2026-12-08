@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '@eoffice/shared/config.ts';
-import { startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
+import { letter, startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
@@ -24,7 +24,7 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
   }
 
   const create = (who: string, extra: Record<string, unknown> = {}) => api(who, 'POST', '/api/templates', {
-    name: 'Undangan Rapat', letter_title: 'SURAT UNDANGAN', form_code: 'FR/01-01', content: '<p>Dengan hormat,</p>', ...extra,
+    name: 'Undangan Rapat', letter_title: 'SURAT UNDANGAN', form_code: 'FR/01-01', content: letter('Dengan hormat,'), ...extra,
   });
 
   before(async () => {
@@ -62,7 +62,8 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
       assert.equal(starter.form_code, null, 'printed without the form-code box');
       assert.equal(starter.shared, true);
       assert.equal(starter.can_edit, false);
-      assert.match(starter.content, /Dengan hormat/);
+      assert.equal(starter.content.type, 'doc', 'the starter body was converted to JSON');
+      assert.match(JSON.stringify(starter.content), /Dengan hormat/);
     }
     const asAdmin = (await api('admin', 'GET', '/api/templates')).body.data.find((t: Json) => t.shared);
     assert.equal(asAdmin.can_edit, true);
@@ -82,7 +83,8 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
 
     assert.equal((await create('kiStaff', { shared: true })).status, 403);
     assert.equal((await create('kiStaff', { name: '  ' })).status, 400);
-    assert.equal((await create('kiStaff', { content: '<p> </p>' })).status, 400);
+    assert.equal((await create('kiStaff', { content: letter(' ') })).status, 400);
+    assert.equal((await create('kiStaff', { content: '<p>Dengan hormat,</p>' })).status, 400);
   });
 
   test('the creator, the division head and admins can change a template; others cannot', async () => {

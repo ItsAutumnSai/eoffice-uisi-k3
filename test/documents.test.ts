@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '@eoffice/shared/config.ts';
-import { startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
+import { letter, startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
@@ -24,7 +24,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
   }
 
   async function draft(who: string, title = 'Surat', category = 'Surat Undangan') {
-    const res = await api(who, 'POST', '/api/documents', { title, content: '<p>isi</p>', category_id: categories[category] });
+    const res = await api(who, 'POST', '/api/documents', { title, content: letter('isi'), category_id: categories[category] });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     return res.body.data;
   }
@@ -133,7 +133,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     test('a draft stores the recipient division without a number', async () => {
       const [[keu]] = await pool.query(`SELECT id FROM divisions WHERE code = 'KEU'`);
       const res = await api('kiStaff', 'POST', '/api/documents', {
-        title: 'Permohonan anggaran', content: '<p>isi</p>', category_id: categories['Nota Dinas'], recipient_division_id: keu.id,
+        title: 'Permohonan anggaran', content: letter('isi'), category_id: categories['Nota Dinas'], recipient_division_id: keu.id,
       });
       assert.equal(res.status, 201);
       assert.equal(res.body.data.status, 'DRAFT');
@@ -148,7 +148,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
 
     test('an empty letter body cannot be submitted and consumes no number', async () => {
       const res = await api('kiStaff', 'POST', '/api/documents', {
-        title: 'Kosong', content: '<p><br></p>', category_id: categories['Surat Undangan'],
+        title: 'Kosong', content: letter(''), category_id: categories['Surat Undangan'],
       });
       const [[before]] = await pool.query('SELECT COUNT(*) AS n FROM letter_numbers');
       const submitted = await submit('kiStaff', res.body.data.id);
@@ -156,6 +156,39 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.equal(submitted.body.error, 'Isi surat wajib diisi');
       const [[after]] = await pool.query('SELECT COUNT(*) AS n FROM letter_numbers');
       assert.equal(after.n, before.n);
+    });
+
+    test('the body is stored as a JSON document; HTML and unknown nodes are refused', async () => {
+      const body = {
+        type: 'doc',
+        content: [
+          { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Undangan' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Rapat ' }, { type: 'text', text: 'penting', marks: [{ type: 'bold' }] }] },
+          { type: 'orderedList', attrs: { start: 1, type: null }, content: [{ type: 'listItem', content: [{ type: 'paragraph' }] }] },
+        ],
+      };
+      const res = await api('kiStaff', 'POST', '/api/documents', { title: 'JSON', content: body, category_id: categories['Surat Undangan'] });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      assert.deepEqual(res.body.data.content, body);
+      const [[row]] = await pool.query(`SELECT JSON_TYPE(content) AS type, content->>'$.type' AS root FROM documents WHERE id = ?`, [res.body.data.id]);
+      assert.deepEqual({ ...row }, { type: 'OBJECT', root: 'doc' });
+
+      const edited = await api('kiStaff', 'PATCH', `/api/documents/${res.body.data.id}`, { content: letter('diubah') });
+      assert.deepEqual(edited.body.data.content, letter('diubah'));
+      const untouched = await api('kiStaff', 'PATCH', `/api/documents/${res.body.data.id}`, { title: 'JSON 2' });
+      assert.deepEqual(untouched.body.data.content, letter('diubah'), 'content is kept when not sent');
+
+      for (const content of [
+        '<p>isi</p>',
+        { type: 'doc', content: [] },
+        { type: 'doc', content: [{ type: 'image', attrs: { src: 'x.png' } }] },
+        { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }] }] }] },
+        { type: 'doc', content: [{ type: 'paragraph', attrs: { style: 'color:red' } }] },
+      ]) {
+        const bad = await api('kiStaff', 'POST', '/api/documents', { title: 'X', content, category_id: categories['Surat Undangan'] });
+        assert.equal(bad.status, 400, JSON.stringify(content));
+        assert.equal(bad.body.error, 'content tidak valid');
+      }
     });
   });
 
@@ -448,7 +481,7 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.equal(res.body.data.status, 'REVISION_REQUESTED');
       assert.equal(res.body.data.archive_number, first);
 
-      await api('kiStaff', 'PATCH', `/api/documents/${d.id}`, { content: '<p>sudah diperbaiki</p>' });
+      await api('kiStaff', 'PATCH', `/api/documents/${d.id}`, { content: letter('sudah diperbaiki') });
       res = await submit('kiStaff', d.id);
       assert.equal(res.body.data.archive_number, `${first}/REV.1`);
 
@@ -622,9 +655,9 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
       assert.equal(tokens.users.kmhs.division_id, null);
       for (const [method, path, body] of [
         ['GET', '/api/documents', undefined],
-        ['POST', '/api/documents', { title: 'X', category_id: 1, content: '<p>x</p>' }],
+        ['POST', '/api/documents', { title: 'X', category_id: 1, content: letter('x') }],
         ['GET', '/api/korin/inbox', undefined],
-        ['POST', '/api/templates', { name: 'X', letter_title: 'X', content: '<p>x</p>' }],
+        ['POST', '/api/templates', { name: 'X', letter_title: 'X', content: letter('x') }],
       ] as const) {
         assert.equal((await api('kmhs', method, path, body)).status, 403, `${method} ${path}`);
       }

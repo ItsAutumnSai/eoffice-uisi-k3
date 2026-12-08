@@ -1,8 +1,10 @@
-// Applies db/migrations/*.sql in order and records them in schema_migrations.
+// Applies db/migrations in order and records them in schema_migrations. A migration is a
+// .sql file, or a .ts file exporting up(conn) for changes SQL cannot make on its own.
 //   node scripts/migrate.ts          apply pending migrations
 //   node scripts/migrate.ts --fresh  DROP ALL TABLES first (development/testing only)
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import mysql, { type RowDataPacket } from 'mysql2/promise';
 import { config } from '@eoffice/shared/config.ts';
 
@@ -29,11 +31,17 @@ export async function migrate({ fresh = false, log = console.log }: { fresh?: bo
     const [applied] = await conn.query<RowDataPacket[]>('SELECT name FROM schema_migrations');
     const done = new Set(applied.map((r) => r.name));
 
-    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
+    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => /\.(sql|ts)$/.test(f)).sort();
     for (const file of files) {
       if (done.has(file)) continue;
       // MySQL DDL auto-commits, so a failed migration must be fixed by hand.
-      await conn.query(await readFile(path.join(MIGRATIONS_DIR, file), 'utf8'));
+      const full = path.join(MIGRATIONS_DIR, file);
+      if (file.endsWith('.ts')) {
+        const { up } = await import(pathToFileURL(full).href) as { up: (conn: mysql.Connection) => Promise<void> };
+        await up(conn);
+      } else {
+        await conn.query(await readFile(full, 'utf8'));
+      }
       await conn.query('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
       log(`Applied ${file}`);
     }

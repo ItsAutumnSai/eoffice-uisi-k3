@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import { notFound } from '@eoffice/shared/errors.ts';
+import { letterDoc, letterText } from '@eoffice/shared/letterContent.ts';
 import { absent, id, parse, text, z } from '@eoffice/shared/validation.ts';
 import * as templates from '../services/templates.ts';
 
@@ -9,7 +10,7 @@ function templateId(req: Request): number {
   return value;
 }
 
-const content = z.string({ error: 'Isi template tidak valid' }).max(200_000, 'Isi template terlalu panjang');
+const content = letterDoc('Isi template');
 const formCode = z.string({ error: 'Kode formulir tidak valid' }).trim().max(50, 'Kode formulir maksimal 50 karakter')
   .transform((v) => v || null);
 const category = id('category_id').nullable();
@@ -19,7 +20,7 @@ const createBody = z.object({
   letter_title: text('Judul surat', 150),
   form_code: formCode.nullish(),
   category_id: category.optional(),
-  content: content.refine((v) => v.replace(/<[^>]*>/g, '').trim() !== '', 'Isi template wajib diisi'),
+  content: content.refine((v) => letterText(v) !== '', 'Isi template wajib diisi'),
   shared: z.boolean({ error: 'shared tidak valid' }).optional(),
 });
 

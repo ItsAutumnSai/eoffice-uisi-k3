@@ -5,6 +5,7 @@
 import { pool, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
 import { HttpError, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
 import { requireDivision } from '@eoffice/shared/rbac.ts';
+import type { LetterDoc } from '@eoffice/shared/letterContent.ts';
 import type { SessionUser } from '@eoffice/shared/types.ts';
 
 export interface TemplateInput {
@@ -12,7 +13,8 @@ export interface TemplateInput {
   letterTitle?: string;
   formCode?: string | null;
   categoryId?: number | null;
-  content?: string;
+  /** TipTap JSON document, stored in a JSON column. */
+  content?: LetterDoc;
 }
 
 const COLUMNS = `
@@ -74,7 +76,7 @@ export async function createTemplate(
     `INSERT INTO letter_templates (division_id, name, letter_title, form_code, category_id, content, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [divisionId, input.name, input.letterTitle, input.formCode ?? null,
-      input.categoryId ?? null, input.content, user.id],
+      input.categoryId ?? null, JSON.stringify(input.content), user.id],
   );
   return getTemplate(user, result.insertId);
 }
@@ -97,7 +99,7 @@ export async function updateTemplate(user: SessionUser, id: number, input: Templ
     letter_title: input.letterTitle,
     form_code: input.formCode,
     category_id: input.categoryId,
-    content: input.content,
+    content: input.content && JSON.stringify(input.content),
   }).filter(([, v]) => v !== undefined);
   if (!fields.length) throw new HttpError(400, 'Tidak ada perubahan');
   await pool.query(
