@@ -31,7 +31,7 @@ export type LogAction =
 /** Timeline note of an approval: the letter goes on to Kepala Kemahasiswaan by itself. */
 export const FORWARDED_NOTE = 'Diteruskan otomatis ke Kepala Kemahasiswaan';
 
-const DOCUMENT_COLUMNS = `
+export const DOCUMENT_COLUMNS = `
   d.id, d.division_id, dv.code AS division_code, dv.name AS division_name,
   d.category_id, c.name AS category_name, d.created_by, u.name AS created_by_name,
   d.recipient_division_id, rd.name AS recipient_division_name,
@@ -39,7 +39,7 @@ const DOCUMENT_COLUMNS = `
   d.title, d.status, d.revision_no, d.archive_number, d.archive_code,
   d.submitted_at, d.processed_at, pu.name AS processed_by_name, d.created_at, d.updated_at`;
 
-const DOCUMENT_FROM = `
+export const DOCUMENT_FROM = `
   FROM documents d
   JOIN divisions dv ON dv.id = d.division_id
   JOIN document_categories c ON c.id = d.category_id

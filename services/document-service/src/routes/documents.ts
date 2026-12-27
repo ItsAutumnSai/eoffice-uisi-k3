@@ -1,5 +1,6 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { notFound } from '@eoffice/shared/errors.ts';
+import { listArchive } from '../services/archive.ts';
 import * as documents from '../services/documents.ts';
 import * as korin from '../services/korin.ts';
 import { requireApprover } from '@eoffice/shared/rbac.ts';
@@ -77,6 +78,21 @@ const approvedQuery = paging.extend({
 documentsRouter.get('/approved', async (req, res) => {
   const { division_id: divisionId, processed, limit, offset } = parse(approvedQuery, req.query);
   res.json(await documents.listApprovedDocuments(req.user, { divisionId, processed, limit, offset }));
+});
+
+// FR-08: archive of approved letters (own division and received KORIN), searchable.
+// Query strings: an empty value means "no filter".
+const filter = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+const day = (field: string) => filter(z.iso.date(`${field} tidak valid`));
+const archiveQuery = paging.extend({
+  q: filter(z.string('q tidak valid').trim().max(255, 'q maksimal 255 karakter')),
+  category_id: filter(z.coerce.number('category_id tidak valid').int('category_id tidak valid').positive('category_id tidak valid')),
+  date_from: day('date_from'),
+  date_to: day('date_to'),
+}).refine((v) => !v.date_from || !v.date_to || v.date_from <= v.date_to, 'Tanggal awal tidak boleh setelah tanggal akhir');
+documentsRouter.get('/archive', async (req, res) => {
+  const { q, category_id: categoryId, date_from: dateFrom, date_to: dateTo, limit, offset } = parse(archiveQuery, req.query);
+  res.json(await listArchive(req.user, { q, categoryId, dateFrom, dateTo, limit, offset }));
 });
 
 documentsRouter.post('/', async (req, res) => {
