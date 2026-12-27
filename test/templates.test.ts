@@ -1,9 +1,18 @@
 // Integration tests for letter templates. They WIPE the configured database, so they only
 // run when DB_NAME ends in "_test" or ALLOW_DB_RESET=1 is set.
+import './signing.ts';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { getSchema } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
 import { config } from '@eoffice/shared/config.ts';
+import { letterDoc, letterText } from '@eoffice/shared/letterContent.ts';
 import { letter, startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
+
+// The editor's schema (web/src/lib/letterEditor.ts).
+const schema = getSchema([StarterKit.configure({
+  heading: { levels: [3] }, code: false, codeBlock: false, strike: false, horizontalRule: false, link: false,
+})]);
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
@@ -26,6 +35,9 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
   const create = (who: string, extra: Record<string, unknown> = {}) => api(who, 'POST', '/api/templates', {
     name: 'Undangan Rapat', letter_title: 'SURAT UNDANGAN', form_code: 'FR/01-01', content: letter('Dengan hormat,'), ...extra,
   });
+
+  const korin = async () => (await api('kiStaff', 'GET', '/api/templates')).body.data
+    .find((t: Json) => t.letter_title === 'KORESPONDENSI INTERN');
 
   before(async () => {
     const { migrate } = await import('../scripts/migrate.ts');
@@ -69,6 +81,48 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
     assert.equal(asAdmin.can_edit, true);
   });
 
+  test('shared templates cover the common letter categories, in the letter format', async () => {
+    const shared = (await api('keuStaff', 'GET', '/api/templates')).body.data.filter((t: Json) => t.shared);
+    assert.deepEqual(shared.map((t: Json) => t.name), [
+      'Berita Acara', 'Korespondensi Intern (KORIN)', 'Surat Edaran', 'Surat Keterangan', 'Surat Pengantar', 'Surat Tugas', 'Surat Undangan',
+    ]);
+    for (const t of shared) {
+      assert.ok(letterDoc('content').safeParse(t.content).success, `${t.name}: accepted by the API`);
+      schema.nodeFromJSON(t.content).check(); // and by the editor
+      const text = letterText(t.content);
+      assert.match(text, /\[[^\]]+\]/, `${t.name}: has placeholders`);
+      assert.equal(text.split('[').length, text.split(']').length, `${t.name}: brackets match`);
+      assert.equal(t.form_code, null, `${t.name}: no invented form code`);
+    }
+  });
+
+  test('a letter from each new template can be approved and printed as PDF', async () => {
+    const shared = (await api('kiStaff', 'GET', '/api/templates')).body.data.filter((t: Json) => t.shared);
+    await Promise.all(shared.map(async (t: Json) => {
+      const created = await api('kiStaff', 'POST', '/api/documents', { title: t.name, category_id: category, template_id: t.id, content: t.content });
+      assert.equal(created.status, 201, `${t.name}: ${JSON.stringify(created.body)}`);
+      const { id, letter_title: title } = created.body.data;
+      assert.equal(title, t.letter_title);
+      assert.equal((await api('kiStaff', 'POST', `/api/documents/${id}/submit`)).status, 200);
+      const approved = await api('kiHead', 'POST', `/api/documents/${id}/approve`);
+      assert.equal(approved.status, 200, `${t.name}: ${JSON.stringify(approved.body)}`);
+      assert.equal(approved.body.data.pdf_available, true);
+    }));
+  });
+
+  test('migration 012 suggests existing categories and keeps a shared template of the same name', async () => {
+    const { up } = await import('../db/migrations/012_more_letter_templates.ts');
+    const find = async (name: string) => (await pool.query(
+      `SELECT t.id, t.is_active, c.name AS category FROM letter_templates t LEFT JOIN document_categories c ON c.id = t.category_id
+       WHERE t.name = ? AND t.division_id IS NULL ORDER BY t.id`, [name]))[0];
+    const [edaran] = await find('Surat Edaran');
+    await pool.query("UPDATE letter_templates SET is_active = FALSE WHERE division_id IS NULL AND name IN ('Surat Undangan', 'Surat Keterangan')");
+    await up(pool as never);
+    assert.deepEqual(await find('Surat Edaran'), [edaran], 'not added twice');
+    assert.equal((await find('Surat Undangan')).at(-1).category, 'Surat Undangan');
+    assert.equal((await find('Surat Keterangan')).at(-1).category, null, 'no category is invented');
+  });
+
   test('staff make templates for their own division only', async () => {
     const res = await create('kiStaff', { category_id: category });
     assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -95,7 +149,7 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
     assert.equal((await api('keuStaff', 'PATCH', `/api/templates/${id}`, { name: 'X' })).status, 404);
     assert.equal((await api('admin', 'PATCH', `/api/templates/${id}`, { letter_title: 'UNDANGAN' })).status, 200);
 
-    const [starter] = (await api('kiStaff', 'GET', '/api/templates')).body.data;
+    const starter = await korin();
     assert.equal((await api('kiHead', 'PATCH', `/api/templates/${starter.id}`, { name: 'X' })).status, 403);
   });
 
@@ -107,7 +161,7 @@ describe('letter templates', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_D
   });
 
   test('a letter keeps its template title, form code and Lampiran', async () => {
-    const [starter] = (await api('kiStaff', 'GET', '/api/templates')).body.data;
+    const starter = await korin();
     const res = await api('kiStaff', 'POST', '/api/documents', {
       title: 'Permohonan Souvenir', category_id: category, template_id: starter.id,
       content: starter.content, attachment: '1 berkas',
