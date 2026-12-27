@@ -9,6 +9,7 @@ import {
   markNumberUsed,
   releaseNumber,
 } from './archiveNumber.ts';
+import { clearReminders, notifyDecision } from './notifications.ts';
 
 const EDITABLE: DocumentStatus[] = ['DRAFT', 'REVISION_REQUESTED', 'REJECTED'];
 const CANCELLABLE: DocumentStatus[] = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
@@ -23,6 +24,8 @@ interface AccessFields {
   status: DocumentStatus;
   is_recipient?: number | boolean;
 }
+
+type LockedDocument = RowDataPacket & AccessFields & { id: number; archive_number: string | null };
 
 export type LogAction =
   | 'CREATE' | 'UPDATE' | 'SUBMIT' | 'RESUBMIT' | 'REQUEST_REVISION'
@@ -178,7 +181,7 @@ export async function getDocument(user: SessionUser, id: number, conn: Db = pool
 }
 
 // Locks a document of the user's own division for a state change.
-async function lockOwnDocument(conn: Db, user: SessionUser, id: number): Promise<RowDataPacket & AccessFields> {
+async function lockOwnDocument(conn: Db, user: SessionUser, id: number): Promise<LockedDocument> {
   const [[doc]] = await conn.query<RowDataPacket[]>(
     `SELECT d.*, dv.code AS division_code
      FROM documents d JOIN divisions dv ON dv.id = d.division_id
@@ -188,7 +191,7 @@ async function lockOwnDocument(conn: Db, user: SessionUser, id: number): Promise
   );
   if (!doc) throw notFound();
   assertWorkspaceAccess(user, doc as AccessFields, { allowRecipients: false });
-  return doc as RowDataPacket & AccessFields;
+  return doc as LockedDocument;
 }
 
 export async function logAction(conn: Db, { documentId, userId, action, from, to, archiveNumber = null, note = null }: {
@@ -381,6 +384,7 @@ export async function requestRevision(user: SessionUser, id: number, { note }: {
     const doc = await lockOwnDocument(conn, user, id);
     requireStatus(doc, ['SUBMITTED']);
     await conn.query(`UPDATE documents SET status = 'REVISION_REQUESTED' WHERE id = ?`, [id]);
+    await clearReminders(conn, id);
     await logAction(conn, {
       documentId: id, userId: user.id, action: 'REQUEST_REVISION',
       from: doc.status, to: 'REVISION_REQUESTED', archiveNumber: doc.archive_number, note,
@@ -393,7 +397,7 @@ export async function requestRevision(user: SessionUser, id: number, { note }: {
 async function closeAndRelease(
   conn: Db,
   user: SessionUser,
-  doc: RowDataPacket & AccessFields,
+  doc: LockedDocument,
   { status, action, note = null }: { status: DocumentStatus; action: LogAction; note?: string | null },
 ): Promise<void> {
   if (doc.letter_number_id) await releaseNumber(conn, doc.letter_number_id);
@@ -403,6 +407,7 @@ async function closeAndRelease(
      WHERE id = ?`,
     [status, doc.id],
   );
+  await clearReminders(conn, doc.id);
   await logAction(conn, {
     documentId: doc.id, userId: user.id, action,
     from: doc.status, to: status, archiveNumber: doc.archive_number, note,
@@ -415,6 +420,7 @@ export async function rejectDocument(user: SessionUser, id: number, { note }: { 
     const doc = await lockOwnDocument(conn, user, id);
     requireStatus(doc, ['SUBMITTED']);
     await closeAndRelease(conn, user, doc, { status: 'REJECTED', action: 'REJECT', note });
+    await notifyDecision(conn, doc, { status: 'REJECTED', decidedBy: user.id });
     return getDocument(user, id, conn);
   });
 }
@@ -445,6 +451,8 @@ export async function approveDocument(user: SessionUser, id: number): Promise<Do
       documentId: id, userId: user.id, action: 'APPROVE',
       from: doc.status, to: 'APPROVED', archiveNumber: doc.archive_number, note: FORWARDED_NOTE,
     });
+    await clearReminders(conn, id);
+    await notifyDecision(conn, doc, { status: 'APPROVED', decidedBy: user.id });
     return getDocument(user, id, conn);
   });
 }

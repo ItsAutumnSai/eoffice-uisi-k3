@@ -8,6 +8,7 @@ import type { LetterDocument } from '../lib/types';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
 import AppIcon from './AppIcon.vue';
+import NotificationBell from './NotificationBell.vue';
 
 const session = useSession();
 const ui = useUi();
@@ -108,6 +109,7 @@ function logout() {
           <button class="btn btn-ghost menu-btn" type="button" aria-label="Buka menu" @click="navOpen = !navOpen"><AppIcon name="menu" /></button>
           <span>{{ place }}</span><span>/</span><strong>{{ crumb }}</strong>
         </div>
+        <NotificationBell v-if="!oversight" />
         <div class="user">
           <span class="avatar">{{ initials(user.name) }}</span>
           <div>

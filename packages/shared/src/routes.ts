@@ -2,7 +2,7 @@
 // locally) and the tests route requests with this table.
 export const SERVICE_ROUTES = {
   'auth-service': ['/api/auth', '/api/admin', '/api/divisions'],
-  'document-service': ['/api/documents', '/api/korin', '/api/categories', '/api/templates'],
+  'document-service': ['/api/documents', '/api/korin', '/api/categories', '/api/templates', '/api/notifications'],
 } as const;
 
 export type ServiceName = keyof typeof SERVICE_ROUTES;
