@@ -3,6 +3,7 @@ import AppShell from './components/AppShell.vue';
 import { useSession } from './stores/session';
 import { useUi } from './stores/ui';
 import ApprovedListView from './views/ApprovedListView.vue';
+import ArchiveView from './views/ArchiveView.vue';
 import DocumentDetailView from './views/DocumentDetailView.vue';
 import DocumentListView from './views/DocumentListView.vue';
 import KorinInboxView from './views/KorinInboxView.vue';
@@ -67,6 +68,7 @@ export const router = createRouter({
           props: (route) => ({ id: Number(route.params.id) }),
           meta: { nav: 'buat', crumb: 'Edit Dokumen', editor: true, workspace: true },
         },
+        { path: 'arsip', component: ArchiveView, meta: { nav: 'arsip', crumb: 'Arsip', filters: true, workspace: true } },
         { path: 'korin', component: KorinInboxView, meta: { nav: 'korin', crumb: 'Kotak Masuk KORIN', workspace: true } },
         { path: 'admin', component: AdminView, props: { tab: 'users' }, meta: { nav: 'admin', admin: true, crumb: 'Admin · Pengguna' } },
         { path: 'admin/divisi', component: AdminView, props: { tab: 'divisions' }, meta: { nav: 'admin', admin: true, crumb: 'Admin · Divisi' } },

@@ -31,6 +31,7 @@ const nav = computed<NavItem[]>(() => [
       { to: '/buat', icon: 'filePlus' as const, label: 'Buat Dokumen Baru', key: 'buat' },
       { to: '/', icon: 'grid' as const, label: user.value.role === 'HEAD' ? 'Beranda' : 'Surat Saya', key: 'home', badge: () => badge.value },
       { to: '/dokumen', icon: 'folder' as const, label: 'Dokumen Divisi', key: 'dokumen' },
+      { to: '/arsip', icon: 'archive' as const, label: 'Arsip', key: 'arsip' },
       { to: '/korin', icon: 'inbox' as const, label: 'Kotak Masuk KORIN', key: 'korin', badge: () => korinBadge.value },
     ]),
   ...(user.value.is_admin ? [{ to: '/admin', icon: 'shield' as const, label: 'Admin', key: 'admin' }] : []),
@@ -60,7 +61,7 @@ async function loadBadges() {
   } catch { /* badges are optional */ }
 }
 
-watch(() => [route.fullPath, ui.badgeVersion], () => {
+watch(() => [route.path, ui.badgeVersion], () => {
   navOpen.value = false;
   loadBadges();
 }, { immediate: true });
@@ -116,7 +117,7 @@ function logout() {
           </div>
         </div>
       </header>
-      <RouterView :key="route.meta.editor ? 'editor' : route.fullPath" />
+      <RouterView :key="route.meta.editor ? 'editor' : route.meta.filters ? route.path : route.fullPath" />
     </div>
   </div>
 </template>

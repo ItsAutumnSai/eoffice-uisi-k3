@@ -32,7 +32,10 @@ const reviewing = computed(() => isHead.value && doc.value?.status === 'SUBMITTE
 const editable = computed(() => !!doc.value && EDITABLE.includes(doc.value.status));
 const cancellable = computed(() => !!doc.value && CANCELLABLE.includes(doc.value.status));
 const oversight = isOversight(user);
+// The page before this one, so returning to the archive keeps its filters.
+const previous: unknown = window.history.state?.back;
 const backTo = computed(() => {
+  if (typeof previous === 'string' && previous.startsWith('/arsip')) return previous;
   if (oversight) return doc.value?.processed_at ? '/disahkan/riwayat' : '/disahkan';
   if (received.value) return '/korin';
   return isHead.value ? '/' : '/dokumen';
