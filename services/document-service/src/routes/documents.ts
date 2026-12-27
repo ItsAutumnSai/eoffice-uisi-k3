@@ -56,7 +56,7 @@ const noteBody = z.object({ note: required('note') });
 const optionalNoteBody = z.object({ note: absent(string('note')) });
 
 // FR-11: division_id is the receiving division ('' or null means "not chosen yet",
-// answered by the service with its own message); note is the disposition note.
+// answered by the service with its own message); note is optional.
 const korinBody = z.object({
   division_id: z.preprocess((v) => (v === '' ? null : v), id('division_id').nullish()),
   note: absent(string('note', 2000)),

@@ -330,6 +330,105 @@ describe('documents API (FR-05, FR-10)', { skip: !canReset && 'set DB_NAME=*_tes
     });
   });
 
+  describe('FR-11 automatic sending on approval', () => {
+    const divisionId = async (code: string) => (await pool.query('SELECT id FROM divisions WHERE code = ?', [code]))[0][0].id;
+    const routings = async (id: number) => (await pool.query(
+      `SELECT d.code, r.sent_by, r.sender_division_id, r.note FROM document_recipients r
+       JOIN divisions d ON d.id = r.division_id WHERE r.document_id = ? ORDER BY r.id`, [id]))[0];
+    const history = async (who: string, id: number) => (await api(who, 'GET', `/api/documents/${id}/history`)).body.data;
+    const approve = (who: string, id: number) => api(who, 'POST', `/api/documents/${id}/approve`);
+    async function submittedTo(code: string | null, who = 'kiStaff') {
+      const d = await draft(who, `Untuk ${code}`);
+      if (code) {
+        const res = await api(who, 'PATCH', `/api/documents/${d.id}`, { recipient_division_id: await divisionId(code) });
+        assert.equal(res.status, 200);
+      }
+      assert.equal((await submit(who, d.id)).status, 200);
+      return d.id as number;
+    }
+
+    test('the destination division receives the letter once, and the history says so', async () => {
+      const id = await submittedTo('KEU');
+      assert.deepEqual(await routings(id), [], 'nothing is sent before approval');
+      assert.equal((await api('keuStaff', 'GET', `/api/documents/${id}`)).status, 403);
+
+      assert.equal((await approve('kiHead', id)).status, 200);
+      const { kiHead } = tokens.users;
+      assert.deepEqual(await routings(id), [{ code: 'KEU', sent_by: kiHead.id, sender_division_id: kiHead.division_id, note: null }]);
+      const item = (await api('keuStaff', 'GET', '/api/korin/inbox')).body.data.find((r: Json) => r.id === id);
+      assert.equal(item.sender_division_code, 'KI');
+      assert.equal(item.read_at, null);
+      assert.equal((await api('keuStaff', 'GET', `/api/documents/${id}`)).status, 200);
+
+      const log = (await history('kiStaff', id)).slice(-2);
+      assert.deepEqual(log.map((l: Json) => l.action_type), ['APPROVE', 'SEND_KORIN']);
+      assert.equal(log[1].note, 'Kepada Divisi Keuangan (otomatis setelah disetujui)');
+      assert.equal(log[1].status_to, 'APPROVED');
+
+      // Staff can still send it on, but not to the same division again.
+      const send = async (code: string) => (await api('kiStaff', 'POST', `/api/documents/${id}/korin`, { division_id: await divisionId(code) })).status;
+      assert.equal(await send('KEU'), 409);
+      assert.equal(await send('SDM'), 201);
+      assert.deepEqual((await routings(id)).map((r: Json) => r.code), ['KEU', 'SDM']);
+    });
+
+    test('approving twice at the same moment sends it once', async () => {
+      const id = await submittedTo('KEU');
+      const statuses = (await Promise.all([approve('kiHead', id), approve('kiHead', id)])).map((r) => r.status).sort();
+      assert.deepEqual(statuses, [200, 409]);
+      assert.equal((await routings(id)).length, 1);
+      assert.equal((await history('kiStaff', id)).filter((l: Json) => l.action_type === 'SEND_KORIN').length, 1);
+    });
+
+    test('a division that already had access does not block the approval', async () => {
+      const id = await submittedTo('KEU');
+      await pool.query('INSERT INTO document_recipients (document_id, division_id) VALUES (?, ?)', [id, await divisionId('KEU')]);
+      assert.equal((await approve('kiHead', id)).status, 200);
+      assert.equal((await routings(id)).length, 1);
+    });
+
+    test('a letter without a destination, or to its own division, is only approved', async () => {
+      for (const code of [null, 'KI']) {
+        const id = await submittedTo(code);
+        assert.equal((await approve('kiHead', id)).status, 200);
+        assert.deepEqual(await routings(id), []);
+        assert.equal((await history('kiStaff', id)).at(-1).action_type, 'APPROVE');
+      }
+    });
+
+    test('a letter returned for revision goes back to its author and is only sent once approved', async () => {
+      const id = await submittedTo('KEU');
+      assert.equal((await api('kiHead', 'POST', `/api/documents/${id}/request-revision`, { note: 'Perbaiki' })).status, 200);
+      assert.deepEqual(await routings(id), []);
+      const patch = await api('kiStaff', 'PATCH', `/api/documents/${id}`, { recipient_division_id: await divisionId('SDM') });
+      assert.equal(patch.status, 200, 'the author can edit it again');
+      await submit('kiStaff', id);
+      assert.equal((await approve('kiHead', id)).status, 200);
+      assert.deepEqual((await routings(id)).map((r: Json) => r.code), ['SDM'], 'the destination at approval counts');
+    });
+
+    test('an inactive destination refuses the approval with a clear message', async () => {
+      const id = await submittedTo('SDM');
+      await pool.query("UPDATE divisions SET is_active = FALSE WHERE code = 'SDM'");
+      try {
+        const res = await approve('kiHead', id);
+        assert.equal(res.status, 422);
+        assert.match(res.body.error, /Sumber Daya Manusia sudah tidak aktif/);
+        assert.equal((await api('kiStaff', 'GET', `/api/documents/${id}`)).body.data.status, 'SUBMITTED');
+        assert.deepEqual(await routings(id), []);
+      } finally {
+        await pool.query("UPDATE divisions SET is_active = TRUE WHERE code = 'SDM'");
+      }
+      assert.equal((await approve('kiHead', id)).status, 200);
+    });
+
+    test('two divisions approving letters to each other at once do not block one another', async () => {
+      const pairs = await Promise.all(Array.from({ length: 4 }, async () => [await submittedTo('KEU'), await submittedTo('KI', 'keuStaff')] as const));
+      const results = await Promise.all(pairs.flatMap(([ki, keu]) => [approve('kiHead', ki), approve('keuHead', keu)]));
+      assert.deepEqual(results.map((r) => r.status), results.map(() => 200));
+    });
+  });
+
   describe('FR-02 duplicate numbers', () => {
     const ki = () => tokens.users.kiStaff;
     const head = () => tokens.users.kiHead;

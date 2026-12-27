@@ -220,7 +220,7 @@ watch(() => [form.title, form.categoryId, form.recipientId, form.attachment], ()
                 <option value="">Belum ditentukan</option>
                 <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }} ({{ d.code }})</option>
               </select>
-              <p class="hint">Dicetak sebagai "Kepala …" pada surat. Surat dimiliki oleh Divisi {{ user.division_name }}.</p>
+              <p class="hint">Dicetak sebagai "Kepala …" pada surat. Setelah disetujui, surat otomatis dikirim ke divisi ini. Surat dimiliki oleh Divisi {{ user.division_name }}.</p>
             </div>
             <div class="field">
               <label for="attachment">Lampiran</label>

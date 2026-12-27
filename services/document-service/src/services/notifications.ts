@@ -45,9 +45,17 @@ export function startReminderSchedule({ minutes = config.reminder.checkMinutes }
   return () => clearInterval(timer);
 }
 
-/** A letter left the approval queue: its reminders no longer apply. */
+/**
+ * A letter left the approval queue: its reminders no longer apply. The caller has locked the
+ * letter, so no new ones can appear. They are deleted by id: a DELETE that searches by letter
+ * also locks the gap where other letters' notifications go, and decisions made at the same
+ * moment would deadlock.
+ */
 export async function clearReminders(conn: Db, documentId: number): Promise<void> {
-  await conn.query(`DELETE FROM notifications WHERE document_id = ? AND type = 'PENDING_REMINDER'`, [documentId]);
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT id FROM notifications WHERE document_id = ? AND type = 'PENDING_REMINDER'`, [documentId],
+  );
+  if (rows.length) await conn.query(`DELETE FROM notifications WHERE id IN (?)`, [rows.map((r) => r.id)]);
 }
 
 /** Tells the author about a decision, unless they made it themselves. */

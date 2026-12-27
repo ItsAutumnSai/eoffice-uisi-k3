@@ -67,7 +67,7 @@ load();
       </div>
       <div v-else class="table-wrap">
         <table>
-          <thead><tr><th>Nomor Surat</th><th>Perihal</th><th>Dari</th><th>Catatan disposisi</th><th>Diterima</th></tr></thead>
+          <thead><tr><th>Nomor Surat</th><th>Perihal</th><th>Dari</th><th>Catatan</th><th>Diterima</th></tr></thead>
           <tbody>
             <tr v-for="r in shown" :key="r.routing_id" tabindex="0" :class="{ unread: !r.read_at }" @click="open(r)" @keydown.enter="open(r)">
               <td class="doc-no">{{ r.archive_number }}</td>

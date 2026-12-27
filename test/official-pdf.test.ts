@@ -212,6 +212,9 @@ describe('official PDF (FR-12, FR-08)', { skip: !canReset && 'set DB_NAME=*_test
       ['storage not writable', { storageDir: path.join(blocker, 'letters') }],
     ];
     const doc = await submitted();
+    const [[keu]] = await pool.query("SELECT id FROM divisions WHERE code = 'KEU'");
+    await pool.query('UPDATE documents SET recipient_division_id = ? WHERE id = ?', [keu.id, doc.id]);
+    const sent = async () => (await pool.query('SELECT id FROM document_recipients WHERE document_id = ?', [doc.id]))[0].length;
     const files = await storedFiles();
     for (const [why, settings] of broken) {
       Object.assign(config.pdf, settings);
@@ -227,12 +230,14 @@ describe('official PDF (FR-12, FR-08)', { skip: !canReset && 'set DB_NAME=*_test
       assert.equal(after.pdf_path, null);
       const [[number]] = await pool.query('SELECT status FROM letter_numbers WHERE id = ?', [after.letter_number_id]);
       assert.equal(number.status, 'RESERVED');
-      const [logs] = await pool.query(`SELECT id FROM document_logs WHERE document_id = ? AND action_type = 'APPROVE'`, [doc.id]);
+      assert.equal(await sent(), 0, 'not sent to the destination division');
+      const [logs] = await pool.query(`SELECT id FROM document_logs WHERE document_id = ? AND action_type IN ('APPROVE', 'SEND_KORIN')`, [doc.id]);
       const [notes] = await pool.query('SELECT id FROM notifications WHERE document_id = ?', [doc.id]);
       assert.equal(logs.length + notes.length, 0, 'no history or notification of an approval that did not happen');
     }
     assert.equal(await storedFiles(), files, 'no files left behind');
     assert.equal((await api('kiHead', 'POST', `/api/documents/${doc.id}/approve`)).status, 200);
+    assert.equal(await sent(), 1);
   });
 
   test('a letter with an unprintable character is refused with the reason', async () => {
