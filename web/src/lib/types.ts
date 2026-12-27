@@ -1,3 +1,5 @@
+import type { LetterContent } from './letterEditor';
+
 export type Role = 'STAFF' | 'HEAD' | 'STUDENT_AFFAIRS_HEAD';
 export type DocumentStatus = 'DRAFT' | 'SUBMITTED' | 'REVISION_REQUESTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
@@ -53,7 +55,8 @@ export interface LetterDocument {
   /** Who signs: the approver, otherwise the current head (detail only). */
   signer_name?: string | null;
   title: string;
-  content?: string | null;
+  /** TipTap JSON document (detail only). */
+  content?: LetterContent | null;
   status: DocumentStatus;
   revision_no: number;
   archive_number: string | null;
@@ -125,7 +128,8 @@ export interface LetterTemplate {
   form_code: string | null;
   category_id: number | null;
   category_name: string | null;
-  content: string;
+  /** TipTap JSON document. */
+  content: LetterContent;
   created_by: number | null;
   created_by_name: string | null;
   shared: boolean;

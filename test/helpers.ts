@@ -48,3 +48,9 @@ export async function startStack(): Promise<Stack> {
     },
   };
 }
+
+/** A letter body (TipTap JSON) with one paragraph per argument; '' is an empty paragraph. */
+export const letter = (...paragraphs: string[]) => ({
+  type: 'doc',
+  content: paragraphs.map((text) => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })),
+});

@@ -11,8 +11,7 @@ import LetterPaper from '../components/LetterPaper.vue';
 import PageHead from '../components/PageHead.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { EDITABLE } from '../lib/format';
-import { editorHasText, useLetterEditor } from '../lib/letterEditor';
-import { sanitize } from '../lib/sanitize';
+import { letterText, useLetterEditor } from '../lib/letterEditor';
 import type { Category, Division, LetterDocument, LetterTemplate } from '../lib/types';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
@@ -43,7 +42,7 @@ const editor = useLetterEditor({
   },
 });
 
-const hasContent = () => editorHasText(editor.value?.getHTML());
+const hasContent = () => !!letterText(editor.value?.getJSON());
 const words = computed(() => (editor.value?.getText().trim().match(/\S+/g) ?? []).length);
 const categoryName = computed(() => categories.value.find((c) => c.id === form.categoryId)?.name ?? '');
 const recipientName = computed(() => divisions.value.find((d) => d.id === form.recipientId)?.name ?? null);
@@ -78,7 +77,7 @@ async function load(id: number | undefined, templateId: number | undefined) {
   form.categoryId = doc.value.category_id ?? template.value?.category_id ?? '';
   form.recipientId = doc.value.recipient_division_id ?? '';
   form.attachment = doc.value.attachment ?? '';
-  editor.value?.commands.setContent(sanitize(id ? doc.value.content : template.value?.content), { emitUpdate: false });
+  editor.value?.commands.setContent((id ? doc.value.content : template.value?.content) || '', { emitUpdate: false });
   Object.assign(invalid, { title: false, category: false, content: false });
   saved.value = !!id;
   ui.crumb = id ? 'Edit Dokumen' : 'Buat Dokumen Baru';
@@ -108,7 +107,7 @@ async function save(): Promise<boolean> {
     category_id: form.categoryId,
     recipient_division_id: form.recipientId || null,
     attachment: form.attachment.trim() || null,
-    content: sanitize(editor.value!.getHTML()),
+    content: editor.value!.getJSON(),
   };
   const created = !doc.value.id;
   if (created && template.value) body.template_id = template.value.id;

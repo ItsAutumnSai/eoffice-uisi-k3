@@ -3,6 +3,7 @@ import { notFound } from '@eoffice/shared/errors.ts';
 import * as documents from '../services/documents.ts';
 import * as korin from '../services/korin.ts';
 import { requireApprover } from '@eoffice/shared/rbac.ts';
+import { letterDoc } from '@eoffice/shared/letterContent.ts';
 import { DOCUMENT_STATUSES } from '@eoffice/shared/types.ts';
 import { absent, id, paging, parse, z } from '@eoffice/shared/validation.ts';
 
@@ -30,9 +31,12 @@ const listQuery = paging.extend({
 const attachment = z.string({ error: 'attachment tidak valid' }).trim().max(255, 'attachment maksimal 255 karakter')
   .transform((v) => v || null).nullable().optional();
 
+// The letter body: a TipTap JSON document (see letterContent.ts).
+const content = absent(letterDoc('content'));
+
 const createBody = z.object({
   title: required('title', 255),
-  content: absent(string('content')),
+  content,
   category_id: id('category_id'),
   template_id: id('template_id').nullish(),
   recipient_division_id: recipient,
@@ -41,7 +45,7 @@ const createBody = z.object({
 
 const updateBody = z.object({
   title: absent(string('title', 255)),
-  content: absent(string('content')),
+  content,
   category_id: absent(id('category_id')),
   recipient_division_id: recipient,
   attachment,

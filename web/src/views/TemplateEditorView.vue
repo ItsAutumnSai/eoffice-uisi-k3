@@ -9,8 +9,7 @@ import AppIcon from '../components/AppIcon.vue';
 import EditorToolbar from '../components/EditorToolbar.vue';
 import LetterPaper from '../components/LetterPaper.vue';
 import PageHead from '../components/PageHead.vue';
-import { editorHasText, useLetterEditor } from '../lib/letterEditor';
-import { sanitize } from '../lib/sanitize';
+import { letterText, useLetterEditor } from '../lib/letterEditor';
 import type { Category, LetterTemplate } from '../lib/types';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
@@ -48,7 +47,7 @@ async function load() {
         name: tpl.data.name, letterTitle: tpl.data.letter_title, formCode: tpl.data.form_code ?? '', categoryId: tpl.data.category_id ?? '',
       });
       sharedTemplate.value = tpl.data.shared;
-      editor.value?.commands.setContent(sanitize(tpl.data.content), { emitUpdate: false });
+      editor.value?.commands.setContent(tpl.data.content, { emitUpdate: false });
     }
     ui.crumb = props.id ? 'Edit Template' : 'Template Baru';
     loaded.value = true;
@@ -64,7 +63,7 @@ async function save() {
     error.value = 'Nama template dan judul surat wajib diisi.';
     return;
   }
-  if (!editorHasText(editor.value?.getHTML())) {
+  if (!letterText(editor.value?.getJSON())) {
     error.value = 'Isi template wajib diisi.';
     editor.value?.commands.focus();
     return;
@@ -76,7 +75,7 @@ async function save() {
     letter_title: form.letterTitle.trim().toUpperCase(),
     form_code: form.formCode.trim(),
     category_id: form.categoryId || null,
-    content: sanitize(editor.value!.getHTML()),
+    content: editor.value!.getJSON(),
   };
   if (!props.id && form.shared) body.shared = true;
   try {

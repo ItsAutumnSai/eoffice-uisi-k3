@@ -5,7 +5,7 @@ import { ref } from 'vue';
 import { api, errorMessage, isUnauthorized } from '../api';
 import AppIcon from '../components/AppIcon.vue';
 import PageHead from '../components/PageHead.vue';
-import { plainText } from '../lib/sanitize';
+import { letterText } from '../lib/letterEditor';
 import type { LetterTemplate } from '../lib/types';
 import { useSession } from '../stores/session';
 import { useUi } from '../stores/ui';
@@ -68,7 +68,7 @@ load();
             <div class="k">{{ t.form_code ? 'Kode formulir' : 'Kategori' }}</div>
             <div class="v">{{ t.form_code ?? t.category_name }}</div>
           </div>
-          <p class="excerpt">{{ plainText(t.content) }}</p>
+          <p class="excerpt">{{ letterText(t.content) }}</p>
           <p v-if="!t.shared && t.created_by_name" class="sub">Dibuat oleh {{ t.created_by_name }}</p>
           <div class="actions">
             <RouterLink class="btn btn-primary" :to="`/buat/${t.id}`">Gunakan</RouterLink>

@@ -1,6 +1,7 @@
 import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
 import { APPROVAL_DENIED, OVERSIGHT_DENIED, canReadAllApproved, isApprover, requireDivision } from '@eoffice/shared/rbac.ts';
 import { conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import { letterText, type LetterDoc } from '@eoffice/shared/letterContent.ts';
 import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
 import {
   allocateNumber,
@@ -231,9 +232,6 @@ async function findActiveDivision(conn: Db, divisionId: number): Promise<void> {
   if (!division) throw unprocessable('Divisi tujuan tidak valid');
 }
 
-// Letter body without markup, used to reject empty letters ("<p><br></p>" counts as empty).
-const plainText = (html: string | null | undefined) => String(html ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim();
-
 function requireAuthor(user: SessionUser, doc: AccessFields): void {
   if (doc.created_by !== user.id) {
     throw forbidden('Akses ditolak: hanya pembuat dokumen yang dapat melakukan aksi ini');
@@ -253,7 +251,8 @@ function requireStatus(doc: AccessFields, allowed: DocumentStatus[]): void {
 
 export interface DocumentInput {
   title?: string;
-  content?: string | null;
+  /** TipTap JSON document, stored in a JSON column. */
+  content?: LetterDoc | null;
   categoryId?: number;
   /** null clears it; undefined leaves it unchanged. */
   recipientDivisionId?: number | null;
@@ -278,7 +277,7 @@ export async function createDocument(
          (division_id, category_id, template_id, letter_title, form_code, recipient_division_id, attachment, created_by, title, content)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [divisionId, categoryId, template?.id ?? null, template?.letter_title ?? null, template?.form_code ?? null,
-        recipientDivisionId, attachment, user.id, title, content],
+        recipientDivisionId, attachment, user.id, title, content && JSON.stringify(content)],
     );
     await logAction(conn, { documentId: result.insertId, userId: user.id, action: 'CREATE', from: null, to: 'DRAFT' });
     return getDocument(user, result.insertId, conn);
@@ -306,7 +305,7 @@ export async function updateDocument(
       `UPDATE documents
        SET title = COALESCE(?, title), content = COALESCE(?, content), category_id = COALESCE(?, category_id)
        WHERE id = ?`,
-      [title ?? null, content ?? null, categoryId ?? null, id],
+      [title ?? null, content ? JSON.stringify(content) : null, categoryId ?? null, id],
     );
     await logAction(conn, { documentId: id, userId: user.id, action: 'UPDATE', from: doc.status, to: doc.status });
     return getDocument(user, id, conn);
@@ -337,7 +336,7 @@ function submitInTransaction(user: SessionUser, id: number, now: Date): Promise<
     requireStatus(doc, EDITABLE);
 
     if (!doc.title?.trim()) throw unprocessable('Perihal surat wajib diisi');
-    if (!plainText(doc.content)) throw unprocessable('Isi surat wajib diisi');
+    if (!letterText(doc.content)) throw unprocessable('Isi surat wajib diisi');
     const category = await findActiveCategory(conn, doc.category_id);
     if (!category.archive_code) throw unprocessable('Kode arsip kategori belum terdaftar');
 

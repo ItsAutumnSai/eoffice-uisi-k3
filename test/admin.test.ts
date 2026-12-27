@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '@eoffice/shared/config.ts';
-import { startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
+import { letter, startStack, type ApiResult, type Json, type Stack, type TestPool } from './helpers.ts';
 
 const canReset = config.db.database.endsWith('_test') || process.env.ALLOW_DB_RESET === '1';
 
@@ -166,7 +166,7 @@ describe('admin API', { skip: !canReset && 'set DB_NAME=*_test or ALLOW_DB_RESET
     assert.equal((await api('staff', 'DELETE', `/api/admin/users/${ids.newUser}`)).status, 403);
 
     const [[cat]] = await pool.query('SELECT id FROM document_categories LIMIT 1');
-    const doc = await api('staff', 'POST', '/api/documents', { title: 'Surat', content: '<p>x</p>', category_id: cat.id });
+    const doc = await api('staff', 'POST', '/api/documents', { title: 'Surat', content: letter('x'), category_id: cat.id });
     assert.equal(doc.status, 201);
     assert.equal((await api('admin', 'DELETE', `/api/admin/users/${ids.staff.id}`)).status, 409);
   });
