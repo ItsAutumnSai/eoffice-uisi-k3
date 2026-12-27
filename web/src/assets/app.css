@@ -427,3 +427,19 @@ tr.unread strong { font-weight: 700; }
 /* Archive (FR-08) */
 .date-filter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .date-filter .text-input { height: 36px; width: auto; font-size: 13px; }
+
+/* Notifications (FR-04) */
+.bell { position: relative; margin-left: auto; }
+.bell-btn { position: relative; width: 40px; height: 40px; padding: 0; }
+.bell-btn svg { width: 20px; height: 20px; }
+.bell-count { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.bell-panel { position: absolute; right: 0; top: 48px; z-index: 10; width: min(360px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-card); }
+.bell-panel header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.bell-all { border: 0; background: none; padding: 0; font-size: 12px; color: var(--brand); cursor: pointer; }
+.bell-panel ul { list-style: none; margin: 0; padding: 0; max-height: 400px; overflow-y: auto; }
+.bell-panel li + li { border-top: 1px solid var(--line); }
+.bell-panel li button { display: grid; gap: 2px; width: 100%; padding: 12px 16px; border: 0; background: none; text-align: left; font-size: 13px; cursor: pointer; }
+.bell-panel li button.unread { background: #fffdf3; }
+.bell-panel li button:hover { background: var(--field); }
+.bell-panel li strong { font-weight: 600; }
+.bell-empty { margin: 0; padding: 24px 16px; text-align: center; color: var(--muted); font-size: 13px; }

@@ -79,6 +79,20 @@ export interface DocumentLog {
   user_division_name: string | null;
 }
 
+export interface AppNotification {
+  id: number;
+  type: 'PENDING_REMINDER' | 'DECISION';
+  document_id: number;
+  title: string;
+  archive_number: string | null;
+  /** Letter status when the notification was sent. */
+  status: DocumentStatus;
+  /** Reminders only: when the letter was submitted. */
+  submitted_at: string | null;
+  created_at: string;
+  read_at: string | null;
+}
+
 export interface KorinRouting {
   id: number;
   division_id: number;

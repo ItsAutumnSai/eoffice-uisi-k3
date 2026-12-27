@@ -6,6 +6,12 @@ function required(name: string): string {
   return value;
 }
 
+function positive(name: string, fallback: number): number {
+  const value = Number(process.env[name] || fallback);
+  if (!(value > 0)) throw new Error(`${name} must be a positive number`);
+  return value;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   // Time zone used to decide which month a number belongs to.
@@ -14,6 +20,11 @@ export const config = {
   jwtExpiresIn: (process.env.JWT_EXPIRES_IN ?? '8h') as `${number}h` | `${number}m` | `${number}d`,
   // Connections per service process. Keep (all replicas) * dbPoolSize below MySQL max_connections.
   dbPoolSize: Number(process.env.DB_POOL_SIZE ?? 10),
+  // FR-04: remind the Kepala Divisi of letters waiting longer than this, checked at this interval.
+  reminder: {
+    afterHours: positive('REMINDER_AFTER_HOURS', 24),
+    checkMinutes: positive('REMINDER_CHECK_MINUTES', 15),
+  },
   // Google sign-in (optional). Enabled when client id, secret and redirect URI are all set.
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',
