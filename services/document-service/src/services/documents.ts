@@ -33,6 +33,9 @@ export type LogAction =
   | 'CREATE' | 'UPDATE' | 'SUBMIT' | 'RESUBMIT' | 'REQUEST_REVISION'
   | 'REJECT' | 'CANCEL' | 'APPROVE' | 'SEND_KORIN' | 'PROCESS' | 'UNPROCESS';
 
+export const inactiveDestination = (name: string) =>
+  `Divisi tujuan ${name} sudah tidak aktif, sehingga surat tidak dapat dikirim. Kembalikan surat untuk revisi agar pembuatnya memilih divisi lain.`;
+
 /** Timeline note of an approval: the letter goes on to Kepala Kemahasiswaan by itself. */
 export const FORWARDED_NOTE = 'Diteruskan otomatis ke Kepala Kemahasiswaan';
 
@@ -185,13 +188,14 @@ export async function getDocument(user: SessionUser, id: number, conn: Db = pool
   return doc;
 }
 
-// Locks a document of the user's own division for a state change.
+// Locks a document of the user's own division for a state change. Only the document: locking
+// the division too would deadlock two divisions approving letters addressed to each other.
 async function lockOwnDocument(conn: Db, user: SessionUser, id: number): Promise<LockedDocument> {
   const [[doc]] = await conn.query<RowDataPacket[]>(
     `SELECT d.*, dv.code AS division_code
      FROM documents d JOIN divisions dv ON dv.id = d.division_id
      WHERE d.id = ?
-     FOR UPDATE`,
+     FOR UPDATE OF d`,
     [id],
   );
   if (!doc) throw notFound();
@@ -214,6 +218,48 @@ export async function logAction(conn: Db, { documentId, userId, action, from, to
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [documentId, userId, action, from, to, archiveNumber, note],
   );
+}
+
+/**
+ * FR-11: puts a letter in another division's KORIN inbox and records it in the history.
+ * Returns false when that division already has the letter; nothing changes then.
+ */
+export async function deliverKorin(conn: Db, { doc, target, userId, note = null, logNote }: {
+  doc: Pick<LockedDocument, 'id' | 'division_id' | 'status' | 'archive_number'>;
+  target: { id: number };
+  userId: number;
+  note?: string | null;
+  logNote: string;
+}): Promise<boolean> {
+  try {
+    await conn.query(
+      `INSERT INTO document_recipients (document_id, division_id, sender_division_id, sent_by, note)
+       VALUES (?, ?, ?, ?, ?)`,
+      [doc.id, target.id, doc.division_id, userId, note],
+    );
+  } catch (err) {
+    if (errno(err) === 1062) return false;
+    throw err;
+  }
+  await logAction(conn, {
+    documentId: doc.id, userId, action: 'SEND_KORIN', from: doc.status, to: doc.status,
+    archiveNumber: doc.archive_number, note: logNote,
+  });
+  return true;
+}
+
+/** An approved letter goes to the destination division its author chose, if any. */
+async function deliverToDestination(conn: Db, user: SessionUser, doc: LockedDocument): Promise<void> {
+  // A letter addressed to its own division is already in that workspace.
+  if (!doc.recipient_division_id || doc.recipient_division_id === doc.division_id) return;
+  const [[target]] = await conn.query<RowDataPacket[]>(
+    `SELECT id, name, is_active FROM divisions WHERE id = ?`, [doc.recipient_division_id],
+  );
+  if (!target!.is_active) throw unprocessable(inactiveDestination(target!.name));
+  await deliverKorin(conn, {
+    doc: { ...doc, status: 'APPROVED' }, target: { id: target!.id }, userId: user.id,
+    logNote: `Kepada Divisi ${target!.name} (otomatis setelah disetujui)`,
+  });
 }
 
 async function findActiveCategory(conn: Db, categoryId: number): Promise<RowDataPacket> {
@@ -445,8 +491,9 @@ export async function cancelDocument(
 }
 
 /**
- * Approves a letter: the number becomes final and the signed PDF is made (FR-12). All in one
- * transaction, so when signing fails the letter keeps waiting for approval and can be retried.
+ * Approves a letter: the number becomes final, the destination division receives it as KORIN
+ * (FR-11) and the signed PDF is made (FR-12). All in one transaction, so when any of it fails
+ * the letter keeps waiting for approval and can be retried.
  */
 export async function approveDocument(user: SessionUser, id: number): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
@@ -460,6 +507,7 @@ export async function approveDocument(user: SessionUser, id: number): Promise<Do
       documentId: id, userId: user.id, action: 'APPROVE',
       from: doc.status, to: 'APPROVED', archiveNumber: doc.archive_number, note: FORWARDED_NOTE,
     });
+    await deliverToDestination(conn, user, doc);
     await clearReminders(conn, id);
     await notifyDecision(conn, doc, { status: 'APPROVED', decidedBy: user.id });
     await createOfficialPdf(conn, id, await getDocument(user, id, conn) as unknown as PrintedLetter);

@@ -1,15 +1,17 @@
-// FR-11: sending approved letters to another division (KORIN) and the receiving inbox.
+// FR-11: sending approved letters to another division (KORIN) and the receiving inbox. The
+// destination chosen in the letter gets it automatically on approval (approveDocument); staff
+// can send it on to further divisions here.
 import { pool, withTransaction, type Db, type RowDataPacket } from '@eoffice/shared/db.ts';
-import { HttpError, conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
+import { HttpError, conflict, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
 import { KORIN_DENIED, canSendKorin, requireDivision } from '@eoffice/shared/rbac.ts';
 import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
-import { assertWorkspaceAccess, getDocument, logAction } from './documents.ts';
+import { assertWorkspaceAccess, deliverKorin, getDocument } from './documents.ts';
 
 export const NO_TARGET = 'Pilih divisi atau pejabat tujuan pengiriman';
 
 /**
  * Sends an approved letter of the user's own division to another division, with an
- * optional disposition note. Only staff of the owning division may send it.
+ * optional note. Only staff of the owning division may send it.
  */
 export async function sendKorin(
   user: SessionUser,
@@ -31,20 +33,11 @@ export async function sendKorin(
     );
     if (!target) throw unprocessable('Divisi tujuan tidak valid');
 
-    try {
-      await conn.query(
-        `INSERT INTO document_recipients (document_id, division_id, sender_division_id, sent_by, note)
-         VALUES (?, ?, ?, ?, ?)`,
-        [id, divisionId, doc.division_id, user.id, note],
-      );
-    } catch (err) {
-      if (errno(err) === 1062) throw conflict(`Surat ini sudah dikirim ke Divisi ${target.name}`);
-      throw err;
-    }
-    await logAction(conn, {
-      documentId: id, userId: user.id, action: 'SEND_KORIN', from: doc.status, to: doc.status,
-      archiveNumber: doc.archive_number, note: note ? `Kepada Divisi ${target.name}: ${note}` : `Kepada Divisi ${target.name}`,
+    const sent = await deliverKorin(conn, {
+      doc: doc as Parameters<typeof deliverKorin>[1]['doc'], target: { id: divisionId }, userId: user.id, note,
+      logNote: note ? `Kepada Divisi ${target.name}: ${note}` : `Kepada Divisi ${target.name}`,
     });
+    if (!sent) throw conflict(`Surat ini sudah dikirim ke Divisi ${target.name}`);
     return listRoutings(user, id, conn);
   });
 }

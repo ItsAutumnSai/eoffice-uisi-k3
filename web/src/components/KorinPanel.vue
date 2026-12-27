@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// FR-11: staff of the owning division send approved letters as KORIN; a receiving division
-// sees who sent it and the disposition note. The Kepala Divisi only sees where it went: their
-// approval already forwards the letter to Kepala Kemahasiswaan.
+// FR-11: approval sends a letter to its destination division automatically; staff of the owning
+// division can send it to further divisions here. A receiving division sees who sent it and the
+// note. The Kepala Divisi only sees where it went.
 import { computed, ref } from 'vue';
 import { api, errorMessage, isUnauthorized } from '../api';
 import { fmtDate } from '../lib/format';
@@ -25,6 +25,8 @@ const sending = ref(false);
 
 const isStaff = user.role === 'STAFF';
 const canSend = computed(() => props.doc.status === 'APPROVED');
+// The destination chosen in the letter, which receives it on approval.
+const autoTarget = computed(() => (props.doc.recipient_division_id !== props.doc.division_id ? props.doc.recipient_division_name : null));
 const mine = computed(() => routings.value.find((r) => r.division_id === user.division_id));
 const options = computed(() => {
   const sentTo = new Set(routings.value.map((r) => r.division_id));
@@ -82,7 +84,7 @@ if (!(props.doc.status === 'CANCELLED' && !props.received)) load();
       <div class="body">
         <div class="kv"><div class="k">Dari</div><div class="v">Divisi {{ mine.sender_division_name }}</div></div>
         <div class="kv"><div class="k">Dikirim oleh</div><div class="v">{{ mine.sent_by_name }} · {{ fmtDate(mine.sent_at) }}</div></div>
-        <div class="kv"><div class="k">Catatan disposisi</div><div class="v">{{ mine.note || '—' }}</div></div>
+        <div class="kv"><div class="k">Catatan</div><div class="v">{{ mine.note || '—' }}</div></div>
       </div>
     </div>
     <div v-else-if="!received && !isStaff && routings.length" class="panel">
@@ -102,6 +104,7 @@ if (!(props.doc.status === 'CANCELLED' && !props.received)) load();
       <div class="body">
         <p v-if="!canSend" class="hint">
           {{ doc.status === 'REJECTED' ? 'Surat yang ditolak' : 'Surat yang belum disetujui' }} tidak dapat dikirim. KORIN hanya untuk surat berstatus Disetujui.
+          <template v-if="autoTarget">Setelah disetujui, surat otomatis dikirim ke Divisi {{ autoTarget }}.</template>
         </p>
         <div class="field">
           <label for="korin-division">Divisi tujuan <span class="req">*</span></label>
@@ -112,7 +115,7 @@ if (!(props.doc.status === 'CANCELLED' && !props.received)) load();
           <p v-if="sendError" class="field-error">{{ sendError }}</p>
         </div>
         <div class="field">
-          <label for="korin-note">Catatan disposisi</label>
+          <label for="korin-note">Catatan</label>
           <textarea id="korin-note" v-model="note" class="textarea" maxlength="2000" placeholder="Contoh: Mohon ditindaklanjuti sebelum 15 Desember" :disabled="!canSend" />
         </div>
         <button type="button" class="btn btn-primary btn-block" :disabled="!canSend || sending" :aria-disabled="!canSend" @click="send">Kirim KORIN</button>

@@ -32,6 +32,8 @@ const reviewing = computed(() => isHead.value && doc.value?.status === 'SUBMITTE
 const editable = computed(() => !!doc.value && EDITABLE.includes(doc.value.status));
 const cancellable = computed(() => !!doc.value && CANCELLABLE.includes(doc.value.status));
 const oversight = isOversight(user);
+// The other division that receives the letter as KORIN on approval, if the author chose one.
+const destination = computed(() => (doc.value && doc.value.recipient_division_id !== doc.value.division_id ? doc.value.recipient_division_name : null));
 // The page before this one, so returning to the archive keeps its filters.
 const previous: unknown = window.history.state?.back;
 const backTo = computed(() => {
@@ -121,7 +123,7 @@ async function act(action: Action) {
     const body = action === 'request-revision' || action === 'reject' ? { note: text } : {};
     const { data } = await api<{ data: LetterDocument }>(`/api/documents/${props.id}/${action}`, { method: 'POST', body });
     ui.notify({
-      approve: `Dokumen disetujui. Nomor ${data.archive_number} telah final.`,
+      approve: `Dokumen disetujui. Nomor ${data.archive_number} telah final.${destination.value ? ` Surat dikirim ke Divisi ${destination.value}.` : ''}`,
       'request-revision': 'Dokumen dikembalikan untuk revisi.',
       reject: 'Dokumen ditolak.',
       cancel: 'Dokumen dibatalkan.',
@@ -230,7 +232,7 @@ load();
               <button v-if="!isAuthor" class="btn btn-primary btn-block" :disabled="busy" @click="act('approve')">Setujui Dokumen</button>
               <button class="btn btn-block" :disabled="busy" @click="act('request-revision')">Kembalikan untuk Revisi</button>
               <button class="btn btn-outline-danger btn-block" :disabled="busy" @click="act('reject')">Tolak Dokumen</button>
-              <p class="hint">{{ isAuthor ? 'Anda tidak dapat menyetujui surat yang Anda buat sendiri.' : `Persetujuan mengunci nomor ${doc.archive_number} secara permanen dan membuat PDF resmi yang ditandatangani.` }}</p>
+              <p class="hint">{{ isAuthor ? 'Anda tidak dapat menyetujui surat yang Anda buat sendiri.' : `Persetujuan mengunci nomor ${doc.archive_number} secara permanen${destination ? `, mengirim surat ke Divisi ${destination},` : ''} dan membuat PDF resmi yang ditandatangani.` }}</p>
             </div>
           </div>
           <div v-if="isAuthor && (editable || cancellable)" class="panel">
