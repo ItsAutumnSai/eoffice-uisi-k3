@@ -54,6 +54,8 @@ export interface LetterDocument {
   processed_by_name: string | null;
   /** Who signs: the approver, otherwise the current head (detail only). */
   signer_name?: string | null;
+  /** The signed official PDF is stored and can be downloaded (detail only). */
+  pdf_available?: boolean;
   title: string;
   /** TipTap JSON document (detail only). */
   content?: LetterContent | null;

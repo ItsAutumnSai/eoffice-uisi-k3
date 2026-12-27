@@ -52,6 +52,15 @@ services:
   document-service:
     <<: *service
     build: { context: ., target: document-service }
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      PDF_STORAGE_DIR: /data/letters
+      PDF_SIGN_P12_PATH: /run/eoffice-secrets/sign.p12
+    volumes:
+      - letters:/data/letters
+      # ./secrets/sign.p12, readable by uid 1000 (passphrase: PDF_SIGN_P12_PASSPHRASE in .env)
+      - ./secrets:/run/eoffice-secrets:ro
     labels:
       - traefik.enable=true
       - traefik.http.routers.document.rule=PathPrefix(`/api/documents`) || PathPrefix(`/api/korin`) || PathPrefix(`/api/categories`) || PathPrefix(`/api/templates`) || PathPrefix(`/api/notifications`)
@@ -91,3 +100,5 @@ services:
 
 volumes:
   db-data:
+  # Signed official PDFs: back this up together with the database.
+  letters:

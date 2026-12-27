@@ -1,4 +1,5 @@
 // FR-08: archive search. Integration tests that WIPE the database (see documents.test.ts).
+import './signing.ts';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '@eoffice/shared/config.ts';

@@ -9,6 +9,9 @@ import type { Role, SessionUser } from './types.ts';
 export const APPROVER_ROLES: readonly Role[] = ['HEAD'];
 export const APPROVAL_DENIED = 'Wewenang ditolak: Hanya Kepala Divisi yang dapat menyetujui surat';
 
+/** FR-06: nobody approves their own letter, not even a Kepala Divisi. */
+export const OWN_LETTER_DENIED = 'Wewenang ditolak: Anda tidak dapat menyetujui surat yang Anda buat sendiri';
+
 export function isApprover(user: Pick<SessionUser, 'role'> | undefined): boolean {
   return !!user && APPROVER_ROLES.includes(user.role);
 }

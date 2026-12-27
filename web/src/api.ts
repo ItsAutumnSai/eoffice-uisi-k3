@@ -15,8 +15,9 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function api<T = any>(path: string, { method = 'GET', body }: { method?: string; body?: unknown } = {}): Promise<T> {
+interface RequestOptions { method?: string; body?: unknown }
+
+async function request(path: string, { method = 'GET', body }: RequestOptions = {}): Promise<Response> {
   const session = useSession();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -28,14 +29,30 @@ export async function api<T = any>(path: string, { method = 'GET', body }: { met
   } catch {
     throw new ApiError(0, 'Tidak dapat terhubung ke server. Periksa koneksi Anda.');
   }
+  if (res.ok) return res;
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/auth/login') {
     session.clear();
     onUnauthorized();
     throw new ApiError(401, data.error || 'Sesi berakhir, silakan masuk kembali.');
   }
-  if (!res.ok) throw new ApiError(res.status, data.error || `Terjadi kesalahan (${res.status})`);
-  return data as T;
+  throw new ApiError(res.status, data.error || `Terjadi kesalahan (${res.status})`);
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function api<T = any>(path: string, options?: RequestOptions): Promise<T> {
+  const res = await request(path, options);
+  return await res.json().catch(() => ({})) as T;
+}
+
+/** Fetches a file with the session token and saves it under the name the server gives. */
+export async function download(path: string): Promise<void> {
+  const res = await request(path);
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'surat.pdf';
+  const url = URL.createObjectURL(await res.blob());
+  const link = Object.assign(document.createElement('a'), { href: url, download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export const isUnauthorized = (err: unknown) => err instanceof ApiError && err.status === 401;

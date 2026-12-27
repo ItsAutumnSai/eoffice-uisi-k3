@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { api, ApiError, errorMessage, isUnauthorized } from '../api';
+import { api, ApiError, download, errorMessage, isUnauthorized } from '../api';
 import AppIcon from '../components/AppIcon.vue';
 import KorinPanel from '../components/KorinPanel.vue';
 import LetterPaper from '../components/LetterPaper.vue';
@@ -86,6 +86,20 @@ async function setProcessed(processed: boolean) {
     loadHistory();
   } catch (err) {
     ui.notify(errorMessage(err), 'error');
+  } finally {
+    busy.value = false;
+  }
+}
+
+// FR-08: the signed official PDF.
+async function downloadPdf() {
+  busy.value = true;
+  try {
+    await download(`/api/documents/${props.id}/pdf`);
+  } catch (err) {
+    if (isUnauthorized(err)) return;
+    ui.notify(errorMessage(err), 'error');
+    if (err instanceof ApiError && err.status === 404 && doc.value) doc.value.pdf_available = false;
   } finally {
     busy.value = false;
   }
@@ -181,6 +195,13 @@ load();
               </div>
             </div>
           </div>
+          <div v-if="doc.status === 'APPROVED'" class="panel">
+            <h3>PDF resmi</h3>
+            <div class="body">
+              <button class="btn btn-block" :class="{ 'btn-primary': !oversight }" :disabled="busy || !doc.pdf_available" @click="downloadPdf"><AppIcon name="download" />Unduh PDF resmi</button>
+              <p class="hint">{{ doc.pdf_available ? 'Berisi nomor surat dan tanda tangan digital. Setiap unduhan dicatat.' : 'File arsip tidak ditemukan, hubungi Administrator' }}</p>
+            </div>
+          </div>
           <div v-if="oversight && doc.status === 'APPROVED'" class="panel">
             <h3>Tindak lanjut Kemahasiswaan</h3>
             <div class="body">
@@ -206,10 +227,10 @@ load();
                 <label for="note">Catatan review</label>
                 <textarea id="note" ref="noteInput" v-model="note" class="textarea" placeholder="Wajib diisi untuk meminta revisi atau menolak" />
               </div>
-              <button class="btn btn-primary btn-block" :disabled="busy" @click="act('approve')">Setujui Dokumen</button>
+              <button v-if="!isAuthor" class="btn btn-primary btn-block" :disabled="busy" @click="act('approve')">Setujui Dokumen</button>
               <button class="btn btn-block" :disabled="busy" @click="act('request-revision')">Kembalikan untuk Revisi</button>
               <button class="btn btn-outline-danger btn-block" :disabled="busy" @click="act('reject')">Tolak Dokumen</button>
-              <p class="hint">Persetujuan mengunci nomor {{ doc.archive_number }} secara permanen.</p>
+              <p class="hint">{{ isAuthor ? 'Anda tidak dapat menyetujui surat yang Anda buat sendiri.' : `Persetujuan mengunci nomor ${doc.archive_number} secara permanen dan membuat PDF resmi yang ditandatangani.` }}</p>
             </div>
           </div>
           <div v-if="isAuthor && (editable || cancellable)" class="panel">
