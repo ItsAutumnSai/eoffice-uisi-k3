@@ -8,7 +8,7 @@ import type { SessionUser } from '@eoffice/shared/types.ts';
 
 /**
  * Reminds the active head(s) of each division of every letter still waiting for approval
- * after `hours`. One reminder per head and submission: running it again, or in several copies
+ * after `hours`, except their own letters, which they cannot approve. One reminder per head and submission: running it again, or in several copies
  * of the service at once, adds nothing (unique key). Returns how many were sent.
  */
 export async function sendPendingReminders({ hours = config.reminder.afterHours, now = new Date() } = {}): Promise<number> {
@@ -20,7 +20,7 @@ export async function sendPendingReminders({ hours = config.reminder.afterHours,
       `INSERT IGNORE INTO notifications (user_id, type, document_id, status, archive_number, reminder_for)
        SELECT u.id, 'PENDING_REMINDER', d.id, d.status, d.archive_number, d.submitted_at
        FROM documents d
-       JOIN users u ON u.division_id = d.division_id AND u.role IN (?) AND u.is_active = TRUE
+       JOIN users u ON u.division_id = d.division_id AND u.role IN (?) AND u.is_active = TRUE AND u.id <> d.created_by
        WHERE d.status = 'SUBMITTED' AND d.submitted_at < ?
          AND NOT EXISTS (SELECT 1 FROM notifications n
                          WHERE n.user_id = u.id AND n.document_id = d.id AND n.reminder_for = d.submitted_at)`,

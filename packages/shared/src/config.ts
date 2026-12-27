@@ -1,3 +1,7 @@
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '../../..');
+
 function required(name: string): string {
   const value = process.env[name];
   if (value === undefined || value === '') {
@@ -24,6 +28,13 @@ export const config = {
   reminder: {
     afterHours: positive('REMINDER_AFTER_HOURS', 24),
     checkMinutes: positive('REMINDER_CHECK_MINUTES', 15),
+  },
+  // FR-12: official PDFs. Relative paths start at the repository root. Without a certificate
+  // letters cannot be approved.
+  pdf: {
+    storageDir: path.resolve(ROOT, process.env.PDF_STORAGE_DIR || 'storage/letters'),
+    p12Path: process.env.PDF_SIGN_P12_PATH ? path.resolve(ROOT, process.env.PDF_SIGN_P12_PATH) : '',
+    passphrase: process.env.PDF_SIGN_P12_PASSPHRASE ?? '',
   },
   // Google sign-in (optional). Enabled when client id, secret and redirect URI are all set.
   google: {

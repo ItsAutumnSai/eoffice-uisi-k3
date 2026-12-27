@@ -112,6 +112,17 @@ documentsRouter.get('/:id', async (req, res) => {
   res.json({ data: await documents.getDocument(req.user, documentId(req)) });
 });
 
+// FR-08/FR-12: the signed official PDF. private + no-store: every download reaches the server.
+documentsRouter.get('/:id/pdf', async (req, res) => {
+  const { filename, file } = await documents.downloadOfficialPdf(req.user, documentId(req));
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+  }).send(file);
+});
+
 // FR-07: /history is the name used in the backlog; /logs is kept for existing clients.
 const history: RequestHandler = async (req, res) => {
   res.json({ data: await documents.listDocumentLogs(req.user, documentId(req)) });

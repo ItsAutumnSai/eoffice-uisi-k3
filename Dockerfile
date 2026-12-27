@@ -1,7 +1,7 @@
 # One Dockerfile, one target per container (see docker-compose.yml):
 #   web               nginx serving the built Vue app
 #   auth-service      sign-in, users, divisions
-#   document-service  letters, numbering, approval, KORIN (also runs migrations)
+#   document-service  letters, numbering, approval, signed PDFs, KORIN (also runs migrations)
 #   standalone        every service + the small gateway in one container, no Traefik
 
 # ---- Web app: built once into static files ----
@@ -32,6 +32,7 @@ COPY tsconfig.json ./
 COPY packages ./packages
 COPY db ./db
 COPY scripts/migrate.ts scripts/seed.ts scripts/make-admin.ts scripts/start.ts ./scripts/
+RUN mkdir -p /data/letters && chown node:node /data/letters
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --start-interval=2s --retries=3 \

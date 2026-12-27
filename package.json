@@ -38,6 +38,8 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.19.4",
+    "@types/node-forge": "^1.3.14",
+    "@types/pdfkit": "^0.17.7",
     "@viz-js/viz": "^3.31.0",
     "typescript": "~5.9"
   },

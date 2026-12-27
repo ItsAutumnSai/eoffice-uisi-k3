@@ -1,5 +1,6 @@
 // Integration tests against MySQL. They WIPE the configured database, so they only run
 // when DB_NAME ends in "_test" or ALLOW_DB_RESET=1 is set.
+import './signing.ts';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { config } from '@eoffice/shared/config.ts';

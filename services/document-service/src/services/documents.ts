@@ -1,5 +1,5 @@
 import { pool, withTransaction, type Db, type ResultSetHeader, type RowDataPacket } from '@eoffice/shared/db.ts';
-import { APPROVAL_DENIED, OVERSIGHT_DENIED, canReadAllApproved, isApprover, requireDivision } from '@eoffice/shared/rbac.ts';
+import { APPROVAL_DENIED, OVERSIGHT_DENIED, OWN_LETTER_DENIED, canReadAllApproved, isApprover, requireDivision } from '@eoffice/shared/rbac.ts';
 import { conflict, errno, forbidden, notFound, unprocessable } from '@eoffice/shared/errors.ts';
 import { letterText, type LetterDoc } from '@eoffice/shared/letterContent.ts';
 import type { DocumentStatus, SessionUser } from '@eoffice/shared/types.ts';
@@ -10,6 +10,8 @@ import {
   releaseNumber,
 } from './archiveNumber.ts';
 import { clearReminders, notifyDecision } from './notifications.ts';
+import { createOfficialPdf, officialPdfExists, readOfficialPdf } from './officialPdf.ts';
+import type { PrintedLetter } from './letterPdf.ts';
 
 const EDITABLE: DocumentStatus[] = ['DRAFT', 'REVISION_REQUESTED', 'REJECTED'];
 const CANCELLABLE: DocumentStatus[] = ['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'REJECTED'];
@@ -160,7 +162,7 @@ export async function listDocuments(
 // (document_recipients); otherwise the request is refused with 403.
 export async function getDocument(user: SessionUser, id: number, conn: Db = pool): Promise<DocumentRow> {
   const [[doc]] = await conn.query<RowDataPacket[]>(
-    `SELECT ${DOCUMENT_COLUMNS}, d.content,
+    `SELECT ${DOCUMENT_COLUMNS}, d.content, d.pdf_path,
             -- Printed in the signature block: whoever approved it, otherwise the current head.
             COALESCE(
               (SELECT au.name FROM document_logs al JOIN users au ON au.id = al.user_id
@@ -177,6 +179,9 @@ export async function getDocument(user: SessionUser, id: number, conn: Db = pool
   if (!doc) throw notFound();
   assertWorkspaceAccess(user, doc as AccessFields, { allowRecipients: true });
   delete doc.is_recipient;
+  // FR-08: whether the official PDF can be downloaded. Where it is stored stays on the server.
+  doc.pdf_available = doc.status === 'APPROVED' && await officialPdfExists(doc.pdf_path);
+  delete doc.pdf_path;
   return doc;
 }
 
@@ -439,11 +444,15 @@ export async function cancelDocument(
   });
 }
 
-// Placeholder for the signing flow (FR-11/FR-12): once approved the number is final.
+/**
+ * Approves a letter: the number becomes final and the signed PDF is made (FR-12). All in one
+ * transaction, so when signing fails the letter keeps waiting for approval and can be retried.
+ */
 export async function approveDocument(user: SessionUser, id: number): Promise<DocumentRow> {
   return withTransaction(async (conn) => {
     requireHead(user);
     const doc = await lockOwnDocument(conn, user, id);
+    if (doc.created_by === user.id) throw forbidden(OWN_LETTER_DENIED);
     requireStatus(doc, ['SUBMITTED']);
     await markNumberUsed(conn, doc.letter_number_id);
     await conn.query(`UPDATE documents SET status = 'APPROVED' WHERE id = ?`, [id]);
@@ -453,8 +462,19 @@ export async function approveDocument(user: SessionUser, id: number): Promise<Do
     });
     await clearReminders(conn, id);
     await notifyDecision(conn, doc, { status: 'APPROVED', decidedBy: user.id });
+    await createOfficialPdf(conn, id, await getDocument(user, id, conn) as unknown as PrintedLetter);
     return getDocument(user, id, conn);
   });
+}
+
+/** FR-08: the official PDF for whoever may open the letter. Every download is recorded. */
+export async function downloadOfficialPdf(user: SessionUser, id: number): Promise<{ filename: string; file: Buffer }> {
+  const doc = await getDocument(user, id);
+  if (doc.status !== 'APPROVED') throw conflict('PDF resmi hanya tersedia untuk surat yang sudah disetujui');
+  const [[stored]] = await pool.query<RowDataPacket[]>(`SELECT id, pdf_path, pdf_sha256 FROM documents WHERE id = ?`, [id]);
+  const file = await readOfficialPdf(stored as RowDataPacket & { id: number; pdf_path: string | null; pdf_sha256: string | null });
+  await pool.query(`INSERT INTO document_downloads (document_id, user_id) VALUES (?, ?)`, [id, user.id]);
+  return { filename: `${String(doc.archive_number).replace(/[^\w.-]+/g, '-')}.pdf`, file };
 }
 
 // FR-07: status history of a document the user can open (same access rule as getDocument:
